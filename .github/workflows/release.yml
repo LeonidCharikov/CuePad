@@ -73,7 +73,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          releaseName: 'CuePad ${{ github.event_name == "workflow_dispatch" && inputs.tag || github.ref_name }}'
+          releaseName: "CuePad ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
           releaseBody: 'Automated cross-platform desktop release for CuePad (Windows, macOS, Linux) with signed in-app auto-update support (`latest.json`).'
           releaseDraft: false
           prerelease: false
