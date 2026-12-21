@@ -99,7 +99,7 @@ Browsers intentionally sandbox keyboard input and keystroke injection when anoth
 ### Run or Build Desktop Binary
 ```bash
 # Generate Windows (.ico), macOS (.icns), and Linux (.png) app icons from the logo
-npx tauri icon public/cuepad-logo.svg
+npx tauri icon public/cuepad-icon.png
 
 # Launch native desktop app in development mode
 npx tauri dev
@@ -117,7 +117,7 @@ When running inside Tauri, CuePad automatically detects `window.__TAURI_INTERNAL
 CuePad includes two ready-to-use GitHub Actions workflows:
 
 - **`.github/workflows/ci.yml`** — Runs TypeScript linting (`tsc --noEmit`), production Vite build, and Rust `cargo check` on every push and pull request.
-- **`.github/workflows/release.yml`** — Automatically builds signed desktop installers for **Windows (`.msi`, `.exe`)**, **macOS (Apple Silicon & Intel `.dmg`, `.app.tar.gz`)**, and **Linux (`.AppImage`, `.deb`)**, generates app icons from `public/cuepad-logo.svg`, and publishes a signed `latest.json` updater manifest to GitHub Releases.
+- **`.github/workflows/release.yml`** — Automatically builds signed desktop installers for **Windows (`.msi`, `.exe`)**, **macOS (Apple Silicon & Intel `.dmg`, `.app.tar.gz`)**, and **Linux (`.AppImage`, `.deb`)**, generates app icons from `public/cuepad-icon.png`, and publishes a signed `latest.json` updater manifest to GitHub Releases.
 
 ### One-Time Signing Setup (for Auto-Updates)
 
