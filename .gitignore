@@ -2,7 +2,11 @@ node_modules/
 build/
 dist/
 coverage/
+src-tauri/target/
 .DS_Store
 *.log
 .env*
 !.env.example
+*.key
+*.pem
+

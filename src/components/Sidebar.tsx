@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Check,
+  Download,
   Folder,
   Layers,
   Mic,
@@ -31,6 +32,8 @@ interface SidebarProps {
   onOpenPackModal: () => void;
   onOpenMicModal: () => void;
   onOpenDesktopModal: () => void;
+  availableUpdateVersion?: string | null;
+  onOpenUpdates?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -49,6 +52,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenPackModal,
   onOpenMicModal,
   onOpenDesktopModal,
+  availableUpdateVersion,
+  onOpenUpdates,
 }) => {
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -417,6 +422,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Radio className="w-3.5 h-3.5 shrink-0" />
           <span>Global Hotkeys & Audio</span>
         </button>
+
+        {availableUpdateVersion && onOpenUpdates && (
+          <button
+            type="button"
+            onClick={onOpenUpdates}
+            className="w-full h-8 px-2.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--accent-soft)',
+              color: 'var(--accent-primary)',
+            }}
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>Update v{availableUpdateVersion}</span>
+          </button>
+        )}
       </div>
     </aside>
   );

@@ -1,7 +1,7 @@
 [package]
 name = "cuepad"
 version = "0.1.0"
-description = "Minimalist offline-first PC soundboard with OS-level global hotkeys and Auto-PTT"
+description = "Minimalist offline-first PC soundboard with OS-level global hotkeys, Auto-PTT, and auto-updates"
 authors = ["CuePad Contributors"]
 license = "MIT"
 edition = "2021"
@@ -15,3 +15,5 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"

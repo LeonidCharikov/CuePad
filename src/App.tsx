@@ -51,6 +51,7 @@ import {
   hardwareBindingsEqual,
   hardwareInputService,
 } from './services/hardwareInputService';
+import { updaterService, type UpdaterState } from './services/updaterService';
 import { importSoundPack } from './services/soundPackService';
 import { Sidebar } from './components/Sidebar';
 import { SoundPadCard } from './components/SoundPadCard';
@@ -58,7 +59,7 @@ import { SoundListRow } from './components/SoundListRow';
 import { MasterDeck } from './components/MasterDeck';
 import { SoundEditorModal } from './components/SoundEditorModal';
 import { SoundPackModal } from './components/SoundPackModal';
-import { DesktopHotkeyModal } from './components/DesktopHotkeyModal';
+import { DesktopHotkeyModal, type DesktopModalTab } from './components/DesktopHotkeyModal';
 import { MicRecorderModal } from './components/MicRecorderModal';
 
 const THEME_ORDER: ThemeMode[] = ['dark', 'oled', 'light'];
@@ -81,12 +82,16 @@ export default function App() {
   const [hardwareStatus, setHardwareStatus] = useState<HardwareDeviceSummary>(() =>
     hardwareInputService.getStatus()
   );
+  const [updaterState, setUpdaterState] = useState<UpdaterState>(() =>
+    updaterService.getState()
+  );
   const [pttHolding, setPttHolding] = useState(false);
 
   const [editingSoundId, setEditingSoundId] = useState<string | null>(null);
   const [recordingHotkeySoundId, setRecordingHotkeySoundId] = useState<string | null>(null);
   const [showPackModal, setShowPackModal] = useState(false);
   const [showDesktopModal, setShowDesktopModal] = useState(false);
+  const [desktopModalTab, setDesktopModalTab] = useState<DesktopModalTab>('audio');
   const [showMicModal, setShowMicModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -182,16 +187,19 @@ export default function App() {
     saveSettings(settings);
   }, [settings]);
 
-  // Subscribe to active voices, hotkey bridge, and MIDI/Stream Deck hardware status
+  // Subscribe to active voices, hotkey bridge, hardware status, and desktop auto-updater
   useEffect(() => {
     const unsubVoices = audioEngine.subscribeVoices(setActiveVoices);
     const unsubStatus = globalHotkeyBridge.subscribeStatus(setBridgeStatus);
     const unsubHardware = hardwareInputService.subscribeStatus(setHardwareStatus);
+    const unsubUpdater = updaterService.subscribe(setUpdaterState);
     void globalHotkeyBridge.initTauriListener();
+    void updaterService.init(true);
     return () => {
       unsubVoices();
       unsubStatus();
       unsubHardware();
+      unsubUpdater();
     };
   }, []);
 
@@ -895,7 +903,17 @@ export default function App() {
             onDropSoundToCategory={handleMoveSoundToCategory}
             onOpenPackModal={() => setShowPackModal(true)}
             onOpenMicModal={() => setShowMicModal(true)}
-            onOpenDesktopModal={() => setShowDesktopModal(true)}
+            onOpenDesktopModal={() => {
+              setDesktopModalTab('audio');
+              setShowDesktopModal(true);
+            }}
+            availableUpdateVersion={
+              updaterState.status === 'available' ? updaterState.availableUpdate?.version ?? null : null
+            }
+            onOpenUpdates={() => {
+              setDesktopModalTab('updates');
+              setShowDesktopModal(true);
+            }}
           />
         </div>
 
@@ -929,6 +947,17 @@ export default function App() {
                 }}
                 onOpenDesktopModal={() => {
                   setMobileMenuOpen(false);
+                  setDesktopModalTab('audio');
+                  setShowDesktopModal(true);
+                }}
+                availableUpdateVersion={
+                  updaterState.status === 'available'
+                    ? updaterState.availableUpdate?.version ?? null
+                    : null
+                }
+                onOpenUpdates={() => {
+                  setMobileMenuOpen(false);
+                  setDesktopModalTab('updates');
                   setShowDesktopModal(true);
                 }}
               />
@@ -1329,12 +1358,14 @@ export default function App() {
         />
       )}
 
-      {/* Audio, Auto-PTT, MIDI & Stream Deck Modal */}
+      {/* Audio, Auto-PTT, MIDI, Stream Deck & Updates Modal */}
       {showDesktopModal && (
         <DesktopHotkeyModal
           settings={settings}
           bridgeStatus={bridgeStatus}
           hardwareStatus={hardwareStatus}
+          updaterState={updaterState}
+          initialTab={desktopModalTab}
           soundCount={sounds.length}
           onUpdateSettings={updateSettings}
           onBatchNormalizeLufs={handleBatchNormalizeLufs}

@@ -10,6 +10,38 @@ No cloud accounts, no telemetry, no bloated UI — just fast local audio playbac
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="./docs/screenshots/cuepad-dark-grid.png" alt="CuePad — Studio Dark Pad Grid View" width="100%" />
+  <br />
+  <em>Studio Dark — Tactile Pad Grid with waveforms, categories, multi-tag filters, hotkeys, and Master Deck</em>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/cuepad-trimmer.png" alt="CuePad — Waveform Trimmer, Fades & LUFS Loudness" width="100%" />
+      <br />
+      <sub><strong>Waveform Trimmer, Fades &amp; LUFS</strong> — Drag Start/End handles, shape Fade-In/Out, level LUFS, and assign MIDI/Stream Deck</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/cuepad-light-list.png" alt="CuePad — Paper Light Compact List View" width="100%" />
+      <br />
+      <sub><strong>Paper Light — Compact List View</strong> — Fast keyboard scanning, inline volume controls, and 3 built-in themes</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="./docs/screenshots/cuepad-hotkeys-ptt.png" alt="CuePad — In-Game Global Hotkeys & Auto-PTT Setup" width="72%" />
+      <br />
+      <sub><strong>In-Game Global Hotkeys &amp; Auto-PTT</strong> — Configure automatic Push-to-Talk injection, release tail delay, and hardware bridges</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Features
 
 - **Custom Audio Library (Offline & Local):** Drag and drop `MP3`, `WAV`, `OGG`, `FLAC`, `M4A`, or `WebM` files anywhere in the window. Audio files stay locally in IndexedDB with zero cloud uploads.
@@ -76,7 +108,38 @@ npx tauri dev
 npx tauri build
 ```
 
-When running inside Tauri, CuePad automatically detects `window.__TAURI_INTERNALS__`, syncs hotkeys via `sync_global_hotkeys`, listens for both press and release events, and calls `set_ptt_state` whenever Auto-PTT is active.
+When running inside Tauri, CuePad automatically detects `window.__TAURI_INTERNALS__`, syncs hotkeys via `sync_global_hotkeys`, listens for both press and release events, calls `set_ptt_state` whenever Auto-PTT is active, and checks GitHub Releases for signed desktop updates via `tauri-plugin-updater`.
+
+---
+
+## Automated GitHub Builds & Signed Auto-Updates
+
+CuePad includes two ready-to-use GitHub Actions workflows:
+
+- **`.github/workflows/ci.yml`** — Runs TypeScript linting (`tsc --noEmit`), production Vite build, and Rust `cargo check` on every push and pull request.
+- **`.github/workflows/release.yml`** — Automatically builds signed desktop installers for **Windows (`.msi`, `.exe`)**, **macOS (Apple Silicon & Intel `.dmg`, `.app.tar.gz`)**, and **Linux (`.AppImage`, `.deb`)**, generates app icons from `public/cuepad-logo.svg`, and publishes a signed `latest.json` updater manifest to GitHub Releases.
+
+### One-Time Signing Setup (for Auto-Updates)
+
+1. Generate a Tauri signing keypair locally:
+   ```bash
+   npx --yes @tauri-apps/cli@2 signer generate -w ~/.tauri/cuepad.key
+   ```
+2. Copy the generated **public key** (`~/.tauri/cuepad.key.pub`) into `src-tauri/tauri.conf.json` → `plugins.updater.pubkey` (and verify `plugins.updater.endpoints` matches your GitHub repository URL).
+3. In your GitHub repository (**Settings → Secrets and variables → Actions**), add:
+   - `TAURI_SIGNING_PRIVATE_KEY` — full contents of `~/.tauri/cuepad.key`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — your key password (if you set one)
+
+### Publish a New Auto-Updating Release
+
+Bump the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a Git tag:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub Actions builds all platforms automatically and publishes `latest.json`. Existing desktop installations detect the new version on launch (or via **Global Hotkeys & Audio → Updates → Check for Updates**), verify the cryptographic signature, download, install, and restart cleanly.
 
 ---
 

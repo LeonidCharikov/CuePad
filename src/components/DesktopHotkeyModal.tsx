@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Download,
   Gauge,
   Headphones,
   Keyboard,
@@ -22,29 +23,34 @@ import { formatHotkeyDisplay, keyboardEventToAccelerator } from '../utils/audioM
 import { audioEngine } from '../services/audioEngine';
 import { globalHotkeyBridge } from '../services/globalHotkeyService';
 import { hardwareInputService } from '../services/hardwareInputService';
+import { updaterService, type UpdaterState } from '../services/updaterService';
+
+export type DesktopModalTab = 'audio' | 'hotkeys' | 'hardware' | 'updates';
 
 interface DesktopHotkeyModalProps {
   settings: AppSettings;
   bridgeStatus: GlobalHotkeyBridgeStatus;
   hardwareStatus: HardwareDeviceSummary;
+  updaterState: UpdaterState;
+  initialTab?: DesktopModalTab;
   soundCount: number;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onBatchNormalizeLufs: (targetLufs: number) => Promise<number>;
   onClose: () => void;
 }
 
-type ModalTab = 'audio' | 'hotkeys' | 'hardware';
-
 export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
   settings,
   bridgeStatus,
   hardwareStatus,
+  updaterState,
+  initialTab = 'audio',
   soundCount,
   onUpdateSettings,
   onBatchNormalizeLufs,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<ModalTab>('audio');
+  const [activeTab, setActiveTab] = useState<DesktopModalTab>(initialTab);
   const [devices, setDevices] = useState<AudioOutputDevice[]>([
     { deviceId: 'default', label: 'System Default Output' },
   ]);
@@ -167,6 +173,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
               { id: 'audio', label: 'Audio & LUFS' },
               { id: 'hotkeys', label: 'Hotkeys & Auto-PTT' },
               { id: 'hardware', label: 'MIDI & Stream Deck' },
+              { id: 'updates', label: 'Updates' },
             ] as const
           ).map((tab) => (
             <button
@@ -696,6 +703,177 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                 )}
               </section>
             </>
+          )}
+
+          {activeTab === 'updates' && (
+            <section className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-semibold flex items-center gap-1.5">
+                    <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+                    Desktop Auto-Updater (GitHub Releases)
+                  </h3>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    Verifies cryptographic signatures against <span className="font-mono">latest.json</span> from GitHub Releases and installs desktop updates in place.
+                  </p>
+                </div>
+
+                {updaterState.isDesktop && (
+                  <button
+                    type="button"
+                    disabled={
+                      updaterState.status === 'checking' || updaterState.status === 'downloading'
+                    }
+                    onClick={() => void updaterService.checkForUpdate(false)}
+                    className="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-45 whitespace-nowrap"
+                    style={{
+                      borderColor: 'var(--border-strong)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${updaterState.status === 'checking' ? 'animate-spin' : ''}`}
+                    />
+                    {updaterState.status === 'checking' ? 'Checking...' : 'Check for Updates'}
+                  </button>
+                )}
+              </div>
+
+              <div
+                className="p-3.5 rounded-lg border space-y-2.5 text-xs"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span style={{ color: 'var(--text-secondary)' }}>Installed Version</span>
+                  <span className="font-mono tabular-nums font-medium">
+                    v{updaterState.currentVersion}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span style={{ color: 'var(--text-secondary)' }}>Runtime</span>
+                  <span className="font-mono">
+                    {updaterState.isDesktop ? 'Native Desktop (Tauri v2)' : 'Web Preview / Browser'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span style={{ color: 'var(--text-secondary)' }}>Update Status</span>
+                  <span
+                    className="font-mono"
+                    style={{
+                      color:
+                        updaterState.status === 'available'
+                          ? 'var(--accent-primary)'
+                          : updaterState.status === 'up-to-date'
+                          ? 'var(--accent-playing)'
+                          : updaterState.status === 'error'
+                          ? 'var(--accent-danger)'
+                          : 'var(--text-secondary)',
+                    }}
+                  >
+                    {updaterState.status === 'available' && updaterState.availableUpdate
+                      ? `Update v${updaterState.availableUpdate.version} available`
+                      : updaterState.status === 'downloading'
+                      ? updaterState.progressPercent !== null
+                        ? `Downloading ${updaterState.progressPercent}%`
+                        : 'Downloading...'
+                      : updaterState.status === 'up-to-date'
+                      ? 'Up to date'
+                      : updaterState.status === 'checking'
+                      ? 'Checking GitHub Releases...'
+                      : updaterState.status === 'web-only'
+                      ? 'Active in desktop builds'
+                      : updaterState.status === 'error'
+                      ? 'Check failed'
+                      : 'Ready'}
+                  </span>
+                </div>
+              </div>
+
+              {updaterState.status === 'downloading' && (
+                <div className="space-y-1.5">
+                  <div
+                    className="w-full h-2 rounded-full overflow-hidden"
+                    style={{ backgroundColor: 'var(--bg-elevated)' }}
+                  >
+                    <div
+                      className="h-full transition-transform duration-150 origin-left"
+                      style={{
+                        transform: `scaleX(${Math.max(0.05, (updaterState.progressPercent ?? 10) / 100)})`,
+                        backgroundColor: 'var(--accent-primary)',
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    Downloading and verifying signed package...
+                  </p>
+                </div>
+              )}
+
+              {updaterState.status === 'available' && updaterState.availableUpdate && (
+                <div
+                  className="p-3.5 rounded-lg border space-y-3"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    borderColor: 'var(--accent-primary)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">
+                      CuePad v{updaterState.availableUpdate.version}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void updaterService.installUpdate()}
+                      className="h-8 px-3.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                      style={{
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-primary-fg)',
+                      }}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download & Restart
+                    </button>
+                  </div>
+                  {updaterState.availableUpdate.notes && (
+                    <p
+                      className="text-xs whitespace-pre-wrap leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {updaterState.availableUpdate.notes}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {updaterState.error && (
+                <p className="text-xs" style={{ color: 'var(--accent-danger)' }}>
+                  {updaterState.error}
+                </p>
+              )}
+
+              {!updaterState.isDesktop && (
+                <div
+                  className="p-3.5 rounded-lg border text-xs space-y-1.5"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <p>
+                    Signed automatic updates and GitHub Actions cross-platform auto-builds are configured in{' '}
+                    <span className="font-mono" style={{ color: 'var(--text-primary)' }}>
+                      .github/workflows/release.yml
+                    </span>
+                    . Push a tag such as <span className="font-mono">v0.2.0</span> to build Windows, macOS, and Linux installers and publish{' '}
+                    <span className="font-mono">latest.json</span> automatically.
+                  </p>
+                </div>
+              )}
+            </section>
           )}
         </div>
 
