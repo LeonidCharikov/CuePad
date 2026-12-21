@@ -1,0 +1,175 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #0c0d10;
+  --bg-surface: #13151a;
+  --bg-elevated: #1b1e26;
+  --bg-hover: #222631;
+  --border-subtle: #232732;
+  --border-strong: #323747;
+  --text-primary: #f2f4f8;
+  --text-secondary: #9da4b5;
+  --text-muted: #6c7385;
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #2563eb;
+  --accent-primary-fg: #ffffff;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-playing: #10b981;
+  --accent-playing-soft: rgba(16, 185, 129, 0.14);
+  --accent-warn: #f59e0b;
+  --accent-danger: #ef4444;
+  --accent-danger-soft: rgba(239, 68, 68, 0.14);
+  --wave-idle: #384052;
+  --wave-active: #3b82f6;
+  --wave-played: #10b981;
+  --wave-trim-mask: rgba(12, 13, 16, 0.68);
+  --keycap-bg: #1c202a;
+  --keycap-border: #2e3445;
+}
+
+[data-theme="oled"] {
+  --bg-canvas: #000000;
+  --bg-surface: #090a0c;
+  --bg-elevated: #12141a;
+  --bg-hover: #1a1d26;
+  --border-subtle: #1c1f28;
+  --border-strong: #2c3140;
+  --text-primary: #f7f8fa;
+  --text-secondary: #98a0b2;
+  --text-muted: #666d7f;
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #2563eb;
+  --accent-primary-fg: #ffffff;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-playing: #10b981;
+  --accent-playing-soft: rgba(16, 185, 129, 0.16);
+  --accent-warn: #f59e0b;
+  --accent-danger: #ef4444;
+  --accent-danger-soft: rgba(239, 68, 68, 0.16);
+  --wave-idle: #2d3342;
+  --wave-active: #3b82f6;
+  --wave-played: #10b981;
+  --wave-trim-mask: rgba(0, 0, 0, 0.78);
+  --keycap-bg: #12151c;
+  --keycap-border: #282e3d;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f6f7f9;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eff1f5;
+  --bg-hover: #e7eaf0;
+  --border-subtle: #e2e5ec;
+  --border-strong: #cbd1dd;
+  --text-primary: #111318;
+  --text-secondary: #4e5668;
+  --text-muted: #767f92;
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-primary-fg: #ffffff;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-playing: #059669;
+  --accent-playing-soft: rgba(5, 150, 105, 0.1);
+  --accent-warn: #d97706;
+  --accent-danger: #dc2626;
+  --accent-danger-soft: rgba(220, 38, 38, 0.1);
+  --wave-idle: #c5ccd9;
+  --wave-active: #2563eb;
+  --wave-played: #059669;
+  --wave-trim-mask: rgba(246, 247, 249, 0.74);
+  --keycap-bg: #f1f3f7;
+  --keycap-border: #d5dbe6;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+/* Precision studio range sliders */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].studio-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--text-primary);
+  border: 2px solid var(--bg-surface);
+  margin-top: -4px;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].studio-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+input[type="range"].studio-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--text-primary);
+  border: 2px solid var(--bg-surface);
+}
+
+/* Minimal scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

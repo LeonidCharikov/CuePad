@@ -1,11 +1,122 @@
-<div align="center">
+<p align="center">
+  <img src="./public/cuepad-logo.svg" alt="CuePad Logo" width="112" height="112" />
+</p>
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+<h1 align="center">CuePad</h1>
 
-  <h1>Built with AI Studio</h2>
+**CuePad** *(from broadcast/DJ audio **"Cues"** + tactile hardware **"Pads"**)* is a minimalist, 100% offline-first open-source PC soundboard built with **React 19, TypeScript, Tailwind CSS v4, Web Audio API, WebMIDI, WebHID**, and an optional **Tauri v2 (Rust)** desktop wrapper for system-wide in-game global hotkeys and Auto-PTT injection.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+No cloud accounts, no telemetry, no bloated UI — just fast local audio playback, waveform trimming, perceptual LUFS loudness leveling, hardware controller triggers, smooth fades, and portable sound packs.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+---
 
-</div>
+## Features
+
+- **Custom Audio Library (Offline & Local):** Drag and drop `MP3`, `WAV`, `OGG`, `FLAC`, `M4A`, or `WebM` files anywhere in the window. Audio files stay locally in IndexedDB with zero cloud uploads.
+- **Instant Hotkey Assignments & Trigger Modes:**
+  - Bind single keys, Function keys (`F1`–`F12`), Numpad keys, or modifier combos (`Ctrl+Shift+1`, `Alt+Q`, etc.) with automatic conflict detection.
+  - Per-sound **Trigger Behavior**: **One-Shot**, **Hold-to-Play** (plays while held and smoothly fades out on release), and **Toggle** (press to start, press again to fade out).
+- **MIDI & Elgato Stream Deck Support (WebMIDI / WebHID):**
+  - Connect any physical MIDI pad controller (Novation Launchpad, Akai MPD, MIDI keyboards) with one-click **MIDI Learn**, Hold-to-Play support, and live **MIDI LED pad feedback** (lights green while playing, soft idle when bound).
+  - Direct **WebHID Elgato Stream Deck** integration (Mini, Original, MK.2, XL, Plus, Pedal) with button press/release detection and Learn Mode — no extra plugins required.
+- **In-Game Global Hotkeys & Auto-PTT Injection:**
+  - **Native Desktop (Tauri v2):** Ready-to-build `src-tauri/` Rust backend using `tauri-plugin-global-shortcut` (forwarding both key press and release for in-game Hold-to-Play) and `enigo` for **Auto Push-to-Talk (Auto-PTT)** injection.
+  - **Auto-PTT:** Automatically holds your in-game or Discord Push-to-Talk key (e.g. `V`, `CapsLock`, `T`) whenever any sound plays and releases it cleanly after a configurable release tail (`0–600 ms`).
+  - **Browser Companion Bridge:** Optional `ws://127.0.0.1:41905` local WebSocket companion protocol for global hotkeys and Auto-PTT from the browser.
+- **Perceptual LUFS Loudness Normalization (ITU-R BS.1770-4 / EBU R128):**
+  - Real K-weighted, gated integrated loudness measurement (`LUFS`) + Peak `dBFS` readout directly inside the Sound Editor.
+  - One-click **Auto-Level to Target LUFS** (`-12`, `-14`, `-16`, `-18 LUFS`) per sound or across your entire library, plus destructive **LUFS + Soft True-Peak Limiter (-1.0 dBTP)** WAV baking.
+- **Built-In Waveform Audio Trimmer & Fades:** Interactive high-DPI canvas trimmer with draggable Start/End handles, live playhead scrubbing, visual **Fade-In** and **Fade-Out** envelope overlays, playback speed (`0.5x–2.0x`), loop toggle, and destructive WAV cropping.
+- **Categories, Drag-and-Drop & Tag Filtering:** Create, rename, and delete custom categories, drag pads directly onto sidebar categories, favorite clips, and filter with multi-tag filtering + instant search.
+- **Portable Sound Packs (`.cuepack`):** Export your entire library, favorites, or a single category into a compressed `.cuepack` ZIP archive (audio + metadata + trims + fades + LUFS + trigger modes + bindings) and import with conflict-safe merging.
+- **Virtual Audio Cable Routing & Local Monitor:** Select a virtual microphone device (e.g. **VB-Cable Input**) as primary output while optionally enabling **Local Monitor Output** to hear clips in your own headset simultaneously.
+- **Quick Microphone Recorder:** Record voice lines or sound effects straight into a pad and jump directly into the trimmer.
+- **Minimalist Dual Views & 3 Themes:** Switch between tactile **Pad Grid** and compact **List View**, plus **Studio Dark**, **OLED Black**, and **Paper Light** themes.
+
+---
+
+## Quick Start (Web / Dev)
+
+### Prerequisites
+- **Node.js 20+**
+
+### Run Locally
+```bash
+git clone https://github.com/<your-username>/cuepad.git
+cd cuepad
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. CuePad synthesizes a lightweight starter pack offline on first launch so you can test hotkeys, fades, Hold-to-Play, LUFS leveling, and trimming immediately.
+
+---
+
+## Building the Native PC Desktop App (In-Game Global Hotkeys & Auto-PTT)
+
+Browsers intentionally sandbox keyboard input and keystroke injection when another window or fullscreen game is focused. To get true **OS-level global hotkeys (including Hold-to-Play)** and **Auto-PTT injection while in-game**, build the included **Tauri v2** desktop binary.
+
+### Additional Prerequisites
+- **Rust toolchain** (`rustup.rs`)
+- Platform prerequisites for [Tauri v2](https://v2.tauri.app/start/prerequisites/)
+- Tauri CLI:
+  ```bash
+  npm install -D @tauri-apps/cli
+  ```
+
+### Run or Build Desktop Binary
+```bash
+# Generate Windows (.ico), macOS (.icns), and Linux (.png) app icons from the logo
+npx tauri icon public/cuepad-logo.svg
+
+# Launch native desktop app in development mode
+npx tauri dev
+
+# Build standalone Windows (.msi / .exe), macOS (.dmg), or Linux (.AppImage / .deb) installer
+npx tauri build
+```
+
+When running inside Tauri, CuePad automatically detects `window.__TAURI_INTERNALS__`, syncs hotkeys via `sync_global_hotkeys`, listens for both press and release events, and calls `set_ptt_state` whenever Auto-PTT is active.
+
+---
+
+## Routing Audio Into Games & Discord (VB-Cable Guide)
+
+1. Install a virtual audio device such as **[VB-Cable](https://vb-audio.com/Cable/)** (Windows/macOS), **VoiceMeeter**, **BlackHole** (macOS), or a **PipeWire** virtual sink (Linux).
+2. In CuePad, open **Global Hotkeys & Audio** → **Audio & LUFS**.
+3. Set **Primary Output** to `CABLE Input (VB-Audio Virtual Cable)`.
+4. Enable **Local Monitor Output** and select your headphones so you also hear playback locally.
+5. Mix your microphone + `CABLE Output` (e.g., in VoiceMeeter or PipeWire) into a virtual mic and select it in Discord or your game. Optionally enable **Auto-PTT** under **Hotkeys & Auto-PTT** to hold your Push-to-Talk key automatically during playback.
+
+---
+
+## `.cuepack` Archive Format Specification
+
+A `.cuepack` file is a standard ZIP archive containing:
+
+```text
+my-pack.cuepack
+├── manifest.json
+└── audio/
+    ├── snd_abc123.wav
+    └── snd_def456.mp3
+```
+
+`manifest.json` (`version: 1`) preserves `categoryName`, `tags`, `hotkey`, `hardwareBinding`, `triggerMode`, `volume`, `fadeIn`, `fadeOut`, `trimStart`, `trimEnd`, `playbackRate`, `loop`, `favorite`, and `measuredLufs`.
+
+---
+
+## Future Open-Source Roadmap
+
+- **Randomizer / Multi-Clip Pads:** Assign multiple audio variations to one pad so each trigger picks a random clip (ideal for RPG/TTRPG SFX or reaction sets).
+- **Realtime DSP FX Rack:** Per-pad Web Audio filter chain (radio/walkie-talkie bandpass, bass boost, reverb tail).
+- **System Tray Mini-Launcher:** Minimize CuePad to the OS system tray with a `Ctrl+Space` fuzzy search launcher.
+- **Phone / Tablet LAN Remote:** Optional local Wi-Fi web controller served from the desktop app.
+
+---
+
+## Contributing & License
+
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for architecture details and local setup.
+
+Released under the [MIT License](./LICENSE).

@@ -1,0 +1,1215 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Gauge,
+  Keyboard,
+  Play,
+  RotateCcw,
+  Scissors,
+  Sliders,
+  Square,
+  Tag,
+  Trash2,
+  Usb,
+  Volume2,
+  X,
+} from 'lucide-react';
+import type {
+  ActiveVoiceProgress,
+  Category,
+  HardwareBinding,
+  NormalizeMode,
+  SoundItem,
+  TriggerMode,
+} from '../types/soundpad';
+import {
+  clamp,
+  formatHotkeyDisplay,
+  formatTimecode,
+  keyboardEventToAccelerator,
+} from '../utils/audioMath';
+import { computeLufsGainMultiplier, type LoudnessMeasurement } from '../utils/lufsNormalizer';
+import { audioEngine } from '../services/audioEngine';
+import { saveAudioBlob } from '../services/idbStorage';
+import {
+  hardwareBindingsEqual,
+  hardwareInputService,
+} from '../services/hardwareInputService';
+
+interface SoundEditorModalProps {
+  sound: SoundItem;
+  categories: Category[];
+  allSounds: SoundItem[];
+  allTags: string[];
+  activeVoices: ActiveVoiceProgress[];
+  targetLufs: number;
+  onSave: (updated: SoundItem) => void;
+  onDelete: (soundId: string) => void;
+  onClose: () => void;
+}
+
+type DragTarget = 'start' | 'end' | 'scrub' | null;
+
+export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
+  sound,
+  categories,
+  allSounds,
+  allTags,
+  activeVoices,
+  targetLufs,
+  onSave,
+  onDelete,
+  onClose,
+}) => {
+  const [name, setName] = useState(sound.name);
+  const [categoryId, setCategoryId] = useState(sound.categoryId);
+  const [hotkey, setHotkey] = useState(sound.hotkey);
+  const [hardwareBinding, setHardwareBinding] = useState<HardwareBinding | null>(
+    sound.hardwareBinding ?? null
+  );
+  const [triggerMode, setTriggerMode] = useState<TriggerMode>(sound.triggerMode ?? 'trigger');
+  const [recordingHotkey, setRecordingHotkey] = useState(false);
+  const [learningHardware, setLearningHardware] = useState(false);
+  const [volume, setVolume] = useState(sound.volume);
+  const [fadeIn, setFadeIn] = useState(sound.fadeIn);
+  const [fadeOut, setFadeOut] = useState(sound.fadeOut);
+  const [trimStart, setTrimStart] = useState(sound.trimStart);
+  const [trimEnd, setTrimEnd] = useState(
+    sound.trimEnd > sound.trimStart ? sound.trimEnd : sound.duration
+  );
+  const [duration, setDuration] = useState(sound.duration);
+  const [peaks, setPeaks] = useState<number[]>(sound.peaks);
+  const [playbackRate, setPlaybackRate] = useState(sound.playbackRate || 1);
+  const [loop, setLoop] = useState(sound.loop);
+  const [tags, setTags] = useState<string[]>(sound.tags);
+  const [tagInput, setTagInput] = useState('');
+  const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
+  const [isCropping, setIsCropping] = useState(false);
+  const [normalizeMode, setNormalizeMode] = useState<NormalizeMode>('lufs');
+  const [bakeFadesOnCrop, setBakeFadesOnCrop] = useState(false);
+  const [loudness, setLoudness] = useState<LoudnessMeasurement | null>(
+    sound.measuredLufs !== undefined && sound.measuredLufs !== null
+      ? { integratedLufs: sound.measuredLufs, peakDbfs: -1, peakLinear: 0.9 }
+      : null
+  );
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dragTargetRef = useRef<DragTarget>(null);
+
+  const activePreview = useMemo(
+    () => activeVoices.find((v) => v.soundId === sound.id),
+    [activeVoices, sound.id]
+  );
+
+  const isPlaying = Boolean(activePreview);
+
+  const hotkeyConflict = useMemo(() => {
+    if (!hotkey) return null;
+    return allSounds.find((s) => s.id !== sound.id && s.hotkey === hotkey) ?? null;
+  }, [allSounds, hotkey, sound.id]);
+
+  const hardwareConflict = useMemo(() => {
+    if (!hardwareBinding) return null;
+    return (
+      allSounds.find(
+        (s) => s.id !== sound.id && hardwareBindingsEqual(s.hardwareBinding, hardwareBinding)
+      ) ?? null
+    );
+  }, [allSounds, hardwareBinding, sound.id]);
+
+  const trimmedLength = Math.max(0.05, trimEnd - trimStart);
+  const effectivePlaySeconds = trimmedLength / clamp(playbackRate, 0.5, 2.0);
+  const maxFadeAllowed = Number(Math.min(5, Math.max(0.1, effectivePlaySeconds)).toFixed(2));
+
+  // Measure ITU-R BS.1770-4 LUFS for the current trimmed range
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void audioEngine.measureSoundLufs(sound.id, trimStart, trimEnd).then((res) => {
+        if (!cancelled && res) {
+          setLoudness(res);
+        }
+      });
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [sound.id, trimStart, trimEnd, duration]);
+
+  // Cancel hardware learn cleanly on unmount
+  useEffect(() => {
+    return () => {
+      hardwareInputService.cancelLearn();
+    };
+  }, []);
+
+  // Capture keyboard hotkey when recording
+  useEffect(() => {
+    if (!recordingHotkey) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.code === 'Escape') {
+        setRecordingHotkey(false);
+        return;
+      }
+
+      if (e.code === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        setHotkey('');
+        setRecordingHotkey(false);
+        return;
+      }
+
+      const acc = keyboardEventToAccelerator(e);
+      if (acc) {
+        setHotkey(acc);
+        setRecordingHotkey(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [recordingHotkey]);
+
+  // Close on Escape when not recording hotkey
+  useEffect(() => {
+    if (recordingHotkey) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        hardwareInputService.cancelLearn();
+        audioEngine.stopSound(sound.id);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [recordingHotkey, onClose, sound.id]);
+
+  const handleToggleLearnHardware = () => {
+    if (learningHardware) {
+      hardwareInputService.cancelLearn();
+      setLearningHardware(false);
+      return;
+    }
+    setRecordingHotkey(false);
+    setLearningHardware(true);
+    hardwareInputService.startLearn((binding) => {
+      setHardwareBinding(binding);
+      setLearningHardware(false);
+      setStatusNotice(`Bound hardware control: ${binding.label}`);
+    });
+  };
+
+  // Draw interactive high-DPI waveform + trim masks + fade envelopes + playhead
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(300, Math.floor(rect.width));
+    const height = Math.max(120, Math.floor(rect.height));
+
+    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const styles = getComputedStyle(document.documentElement);
+    const bgCanvas = styles.getPropertyValue('--bg-canvas').trim() || '#0c0d10';
+    const borderSubtle = styles.getPropertyValue('--border-subtle').trim() || '#232732';
+    const waveIdle = styles.getPropertyValue('--wave-idle').trim() || '#384052';
+    const waveActive = styles.getPropertyValue('--wave-active').trim() || '#3b82f6';
+    const wavePlayed = styles.getPropertyValue('--wave-played').trim() || '#10b981';
+    const trimMask = styles.getPropertyValue('--wave-trim-mask').trim() || 'rgba(12,13,16,0.68)';
+
+    ctx.fillStyle = bgCanvas;
+    ctx.fillRect(0, 0, width, height);
+
+    const midY = height / 2;
+    ctx.strokeStyle = borderSubtle;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, midY);
+    ctx.lineTo(width, midY);
+    ctx.stroke();
+
+    const safeDur = Math.max(0.01, duration);
+    const startX = (trimStart / safeDur) * width;
+    const endX = (trimEnd / safeDur) * width;
+    const playheadX = activePreview ? (activePreview.currentTime / safeDur) * width : null;
+
+    const count = peaks.length || 120;
+    const barSlot = width / count;
+    const barW = Math.max(1.5, barSlot - 1.5);
+
+    for (let i = 0; i < count; i++) {
+      const amp = clamp(peaks[i] ?? 0.08, 0.04, 1);
+      const x = i * barSlot;
+      const barH = Math.max(4, amp * (height - 26));
+      const inSelection = x + barW >= startX && x <= endX;
+
+      if (playheadX !== null && inSelection && x <= playheadX) {
+        ctx.fillStyle = wavePlayed;
+      } else if (inSelection) {
+        ctx.fillStyle = waveActive;
+      } else {
+        ctx.fillStyle = waveIdle;
+      }
+
+      ctx.globalAlpha = inSelection ? 0.92 : 0.34;
+      ctx.fillRect(x, midY - barH / 2, barW, barH);
+    }
+
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = trimMask;
+    if (startX > 0) ctx.fillRect(0, 0, startX, height);
+    if (endX < width) ctx.fillRect(endX, 0, width - endX, height);
+
+    const selWidth = Math.max(1, endX - startX);
+    const fadeInPx = Math.min(selWidth * 0.5, ((fadeIn * playbackRate) / safeDur) * width);
+    const fadeOutPx = Math.min(selWidth * 0.5, ((fadeOut * playbackRate) / safeDur) * width);
+
+    if (fadeInPx > 2) {
+      ctx.beginPath();
+      ctx.moveTo(startX, height);
+      ctx.lineTo(startX + fadeInPx, 10);
+      ctx.lineTo(startX, 10);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(startX, height - 6);
+      ctx.lineTo(startX + fadeInPx, 10);
+      ctx.strokeStyle = waveActive;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (fadeOutPx > 2) {
+      ctx.beginPath();
+      ctx.moveTo(endX, height);
+      ctx.lineTo(endX - fadeOutPx, 10);
+      ctx.lineTo(endX, 10);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(endX - fadeOutPx, 10);
+      ctx.lineTo(endX, height - 6);
+      ctx.strokeStyle = waveActive;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const drawHandle = (x: number, isLeft: boolean) => {
+      ctx.strokeStyle = waveActive;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+
+      const gripW = 10;
+      const gripH = 22;
+      const gx = isLeft ? Math.min(x, width - gripW) : Math.max(0, x - gripW);
+      ctx.fillStyle = waveActive;
+      ctx.fillRect(gx, 0, gripW, gripH);
+    };
+
+    drawHandle(startX, true);
+    drawHandle(endX, false);
+
+    if (playheadX !== null) {
+      ctx.strokeStyle = wavePlayed;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(playheadX, 0);
+      ctx.lineTo(playheadX, height);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }, [peaks, duration, trimStart, trimEnd, fadeIn, fadeOut, playbackRate, activePreview]);
+
+  const timeFromClientX = useCallback(
+    (clientX: number): number => {
+      const canvas = canvasRef.current;
+      if (!canvas) return 0;
+      const rect = canvas.getBoundingClientRect();
+      const ratio = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      return ratio * duration;
+    },
+    [duration]
+  );
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const startX = (trimStart / Math.max(0.01, duration)) * rect.width;
+    const endX = (trimEnd / Math.max(0.01, duration)) * rect.width;
+
+    const distStart = Math.abs(x - startX);
+    const distEnd = Math.abs(x - endX);
+
+    if (distStart <= 14 && distStart <= distEnd) {
+      dragTargetRef.current = 'start';
+    } else if (distEnd <= 14) {
+      dragTargetRef.current = 'end';
+    } else if (x < startX) {
+      dragTargetRef.current = 'start';
+      setTrimStart(clamp(timeFromClientX(e.clientX), 0, Math.max(0, trimEnd - 0.1)));
+    } else if (x > endX) {
+      dragTargetRef.current = 'end';
+      setTrimEnd(clamp(timeFromClientX(e.clientX), Math.min(duration, trimStart + 0.1), duration));
+    } else {
+      dragTargetRef.current = 'scrub';
+      const clickedSec = timeFromClientX(e.clientX);
+      void audioEngine.playSound(sound, {
+        trimStart: clickedSec,
+        trimEnd,
+        fadeIn: 0,
+        fadeOut,
+        volume,
+        playbackRate,
+        loop: false,
+        forceSingle: true,
+      });
+    }
+
+    canvas.setPointerCapture(e.pointerId);
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const target = dragTargetRef.current;
+    if (!target || target === 'scrub') return;
+    const sec = timeFromClientX(e.clientX);
+    if (target === 'start') {
+      setTrimStart(Number(clamp(sec, 0, Math.max(0, trimEnd - 0.1)).toFixed(2)));
+    } else if (target === 'end') {
+      setTrimEnd(Number(clamp(sec, Math.min(duration, trimStart + 0.1), duration).toFixed(2)));
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    dragTargetRef.current = null;
+    if (canvasRef.current?.hasPointerCapture(e.pointerId)) {
+      canvasRef.current.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleTogglePreview = async () => {
+    if (isPlaying) {
+      audioEngine.stopSound(sound.id);
+      setPreviewVoiceId(null);
+      return;
+    }
+    const id = await audioEngine.playSound(sound, {
+      trimStart,
+      trimEnd,
+      fadeIn,
+      fadeOut,
+      volume,
+      playbackRate,
+      loop,
+      forceSingle: true,
+    });
+    setPreviewVoiceId(id);
+  };
+
+  const handleAutoLevelLufs = () => {
+    if (!loudness) return;
+    const gain = computeLufsGainMultiplier(loudness.integratedLufs, targetLufs);
+    const clampedVol = Number(clamp(gain, 0.1, 2.0).toFixed(2));
+    setVolume(clampedVol);
+    setStatusNotice(
+      `Adjusted gain to ${Math.round(clampedVol * 100)}% to match ${targetLufs} LUFS target.`
+    );
+  };
+
+  const handleApplyDestructiveCrop = async () => {
+    setIsCropping(true);
+    setStatusNotice(null);
+    audioEngine.stopSound(sound.id);
+    try {
+      const rendered = await audioEngine.renderCroppedWav(sound.id, {
+        trimStart,
+        trimEnd,
+        normalizeMode,
+        targetLufs,
+        bakeFades: bakeFadesOnCrop,
+        fadeIn,
+        fadeOut,
+      });
+      if (!rendered) {
+        setStatusNotice('Audio file could not be decoded for cropping.');
+        return;
+      }
+
+      await saveAudioBlob(sound.id, rendered.blob);
+      setDuration(rendered.duration);
+      setPeaks(rendered.peaks);
+      setTrimStart(0);
+      setTrimEnd(rendered.duration);
+      setLoudness({ integratedLufs: rendered.lufs, peakDbfs: -1, peakLinear: 0.89 });
+      if (normalizeMode === 'lufs') {
+        setVolume(1.0);
+      }
+      if (bakeFadesOnCrop) {
+        setFadeIn(0);
+        setFadeOut(0);
+      }
+
+      const updated: SoundItem = {
+        ...sound,
+        name: name.trim() || sound.name,
+        categoryId,
+        hotkey,
+        hardwareBinding,
+        triggerMode,
+        volume: normalizeMode === 'lufs' ? 1.0 : volume,
+        fadeIn: bakeFadesOnCrop ? 0 : fadeIn,
+        fadeOut: bakeFadesOnCrop ? 0 : fadeOut,
+        trimStart: 0,
+        trimEnd: rendered.duration,
+        duration: rendered.duration,
+        playbackRate,
+        loop,
+        tags,
+        peaks: rendered.peaks,
+        measuredLufs: rendered.lufs,
+        mimeType: 'audio/wav',
+        extension: 'wav',
+      };
+      onSave(updated);
+      setStatusNotice(
+        normalizeMode === 'lufs'
+          ? `Cropped and normalized to ${rendered.lufs.toFixed(1)} LUFS (true-peak limited).`
+          : normalizeMode === 'peak'
+          ? 'Clip cropped and peak-normalized to WAV.'
+          : 'Clip permanently cropped to WAV.'
+      );
+    } catch {
+      setStatusNotice('Failed to process audio crop.');
+    } finally {
+      setIsCropping(false);
+    }
+  };
+
+  const handleAddTag = (raw: string) => {
+    const clean = raw.trim().toLowerCase().replace(/\s+/g, '-');
+    if (!clean) return;
+    if (!tags.includes(clean)) {
+      setTags([...tags, clean]);
+    }
+    setTagInput('');
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    setTags(tags.filter((t) => t !== tagToRemove));
+  };
+
+  const suggestedTags = useMemo(() => {
+    const existing = new Set(tags.map((t) => t.toLowerCase()));
+    return allTags.filter((t) => !existing.has(t.toLowerCase())).slice(0, 6);
+  }, [allTags, tags]);
+
+  const handleCommitSave = () => {
+    hardwareInputService.cancelLearn();
+    audioEngine.stopSound(sound.id);
+    onSave({
+      ...sound,
+      name: name.trim() || sound.name,
+      categoryId,
+      hotkey,
+      hardwareBinding,
+      triggerMode,
+      volume,
+      fadeIn,
+      fadeOut,
+      trimStart,
+      trimEnd,
+      duration,
+      playbackRate,
+      loop,
+      tags,
+      peaks,
+      measuredLufs: loudness?.integratedLufs ?? sound.measuredLufs ?? null,
+    });
+    onClose();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewVoiceId) {
+        audioEngine.stopVoice(previewVoiceId);
+      }
+    };
+  }, [previewVoiceId]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit sound and audio trimmer"
+    >
+      <div
+        className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-xl border overflow-hidden"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+        }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between gap-4 px-5 py-3.5 border-b"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Scissors className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+            <h2 className="text-sm font-semibold truncate">Sound Editor & Audio Trimmer</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              hardwareInputService.cancelLearn();
+              audioEngine.stopSound(sound.id);
+              onClose();
+            }}
+            className="p-1.5 rounded-md transition-colors hover:bg-[var(--bg-hover)]"
+            aria-label="Close editor"
+          >
+            <X className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
+          </button>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Row 1: Title & Category */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+            <div className="md:col-span-7">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Sound Title
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full h-9 px-3 text-sm rounded-lg border outline-none focus:border-[var(--accent-primary)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+
+            <div className="md:col-span-5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Category
+              </label>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full h-9 px-2.5 text-sm rounded-lg border outline-none focus:border-[var(--accent-primary)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Row 2: Hotkey + MIDI / Stream Deck + Trigger Mode */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+            <div className="md:col-span-4">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Keyboard Hotkey
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLearningHardware(false);
+                    hardwareInputService.cancelLearn();
+                    setRecordingHotkey((prev) => !prev);
+                  }}
+                  className="flex-1 h-9 px-2.5 rounded-lg border text-xs font-mono flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
+                  style={{
+                    backgroundColor: recordingHotkey ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                    borderColor: recordingHotkey ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                    color: recordingHotkey ? 'var(--accent-primary)' : 'var(--text-primary)',
+                  }}
+                >
+                  <span className="truncate">
+                    {recordingHotkey ? 'Press key...' : formatHotkeyDisplay(hotkey)}
+                  </span>
+                  <Keyboard className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                </button>
+                {hotkey && (
+                  <button
+                    type="button"
+                    onClick={() => setHotkey('')}
+                    className="h-9 px-2 rounded-lg border text-xs hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                    title="Clear hotkey"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {hotkeyConflict && (
+                <p className="mt-1 flex items-center gap-1 text-[11px]" style={{ color: 'var(--accent-warn)' }}>
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Used by &ldquo;{hotkeyConflict.name}&rdquo;</span>
+                </p>
+              )}
+            </div>
+
+            <div className="md:col-span-4">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                MIDI / Stream Deck Pad
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleLearnHardware}
+                  className="flex-1 h-9 px-2.5 rounded-lg border text-xs font-mono flex items-center justify-between gap-2 transition-colors whitespace-nowrap"
+                  style={{
+                    backgroundColor: learningHardware ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                    borderColor: learningHardware ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                    color: learningHardware ? 'var(--accent-primary)' : 'var(--text-primary)',
+                  }}
+                >
+                  <span className="truncate">
+                    {learningHardware
+                      ? 'Press MIDI / Deck...'
+                      : hardwareBinding
+                      ? hardwareBinding.label
+                      : 'Learn MIDI / Deck'}
+                  </span>
+                  <Usb className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                </button>
+                {hardwareBinding && (
+                  <button
+                    type="button"
+                    onClick={() => setHardwareBinding(null)}
+                    className="h-9 px-2 rounded-lg border text-xs hover:bg-[var(--bg-hover)]"
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                    title="Clear hardware binding"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {hardwareConflict && (
+                <p className="mt-1 flex items-center gap-1 text-[11px]" style={{ color: 'var(--accent-warn)' }}>
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Used by &ldquo;{hardwareConflict.name}&rdquo;</span>
+                </p>
+              )}
+            </div>
+
+            <div className="md:col-span-4">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Trigger Behavior
+              </label>
+              <div
+                className="h-9 p-0.5 rounded-lg border grid grid-cols-3 gap-0.5"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                {(
+                  [
+                    { id: 'trigger', label: 'One-Shot' },
+                    { id: 'hold', label: 'Hold' },
+                    { id: 'toggle', label: 'Toggle' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTriggerMode(opt.id)}
+                    className="rounded-md text-xs font-medium transition-colors whitespace-nowrap"
+                    style={{
+                      backgroundColor:
+                        triggerMode === opt.id ? 'var(--bg-elevated)' : 'transparent',
+                      color:
+                        triggerMode === opt.id ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {triggerMode === 'hold' && (
+                <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  Plays while held; fades out on release.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Interactive Waveform Trimmer */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                  Waveform Trimmer
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {formatTimecode(trimStart)} — {formatTimecode(trimEnd)}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums" style={{ color: 'var(--accent-primary)' }}>
+                  {trimmedLength.toFixed(2)}s
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrimStart(0);
+                    setTrimEnd(duration);
+                  }}
+                  className="h-7 px-2.5 rounded-md border text-xs flex items-center gap-1.5 transition-colors hover:bg-[var(--bg-hover)] whitespace-nowrap"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset Trim
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleTogglePreview()}
+                  className="h-7 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  style={{
+                    backgroundColor: isPlaying ? 'var(--accent-danger)' : 'var(--accent-primary)',
+                    color: 'var(--accent-primary-fg)',
+                  }}
+                >
+                  {isPlaying ? (
+                    <Square className="w-3 h-3 fill-current" />
+                  ) : (
+                    <Play className="w-3 h-3 fill-current" />
+                  )}
+                  {isPlaying ? 'Stop Preview' : 'Preview Selection'}
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="rounded-lg border overflow-hidden"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerCancel={handleCanvasPointerUp}
+                className="w-full h-36 block cursor-ew-resize touch-none"
+              />
+            </div>
+
+            {/* Perceptual LUFS Readout & Quick Auto-Level Strip */}
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-lg border text-xs"
+              style={{
+                backgroundColor: 'var(--bg-canvas)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <div className="flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+                <Gauge className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                <span>Integrated Loudness:</span>
+                <span className="font-mono tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {loudness ? `${loudness.integratedLufs.toFixed(1)} LUFS` : 'Measuring...'}
+                </span>
+                {loudness && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Peak {loudness.peakDbfs.toFixed(1)} dBFS
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={!loudness}
+                onClick={handleAutoLevelLufs}
+                className="h-7 px-2.5 rounded-md border text-xs font-medium transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-45 whitespace-nowrap"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Auto-Level to {targetLufs} LUFS
+              </button>
+            </div>
+
+            {/* Precision Trim Numeric Inputs & Destructive Crop Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-3 text-xs">
+                <label className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  <span>In (s)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={Math.max(0, Number((trimEnd - 0.1).toFixed(2)))}
+                    value={Number(trimStart.toFixed(2))}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      if (!Number.isNaN(val)) {
+                        setTrimStart(clamp(val, 0, Math.max(0, trimEnd - 0.1)));
+                      }
+                    }}
+                    className="w-20 h-7 px-2 font-mono tabular-nums rounded-md border outline-none focus:border-[var(--accent-primary)]"
+                    style={{
+                      backgroundColor: 'var(--bg-canvas)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                </label>
+
+                <label className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  <span>Out (s)</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={Number(Math.min(duration, trimStart + 0.1).toFixed(2))}
+                    max={Number(duration.toFixed(2))}
+                    value={Number(trimEnd.toFixed(2))}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      if (!Number.isNaN(val)) {
+                        setTrimEnd(clamp(val, Math.min(duration, trimStart + 0.1), duration));
+                      }
+                    }}
+                    className="w-20 h-7 px-2 font-mono tabular-nums rounded-md border outline-none focus:border-[var(--accent-primary)]"
+                    style={{
+                      backgroundColor: 'var(--bg-canvas)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <select
+                  value={normalizeMode}
+                  onChange={(e) => setNormalizeMode(e.target.value as NormalizeMode)}
+                  aria-label="Normalization mode"
+                  className="h-7 px-2 rounded-md border text-xs outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="lufs">Normalize: {targetLufs} LUFS</option>
+                  <option value="peak">Normalize: Peak (-0.3 dB)</option>
+                  <option value="none">No normalization</option>
+                </select>
+
+                <label
+                  className="flex items-center gap-1.5 cursor-pointer select-none"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={bakeFadesOnCrop}
+                    onChange={(e) => setBakeFadesOnCrop(e.target.checked)}
+                    className="accent-[var(--accent-primary)]"
+                  />
+                  Bake fades
+                </label>
+
+                <button
+                  type="button"
+                  disabled={isCropping}
+                  onClick={() => void handleApplyDestructiveCrop()}
+                  className="h-7 px-3 rounded-md border text-xs font-medium transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50 whitespace-nowrap"
+                  style={{
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {isCropping ? 'Processing...' : 'Crop & Bake WAV'}
+                </button>
+              </div>
+            </div>
+
+            {statusNotice && (
+              <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--accent-playing)' }}>
+                <Check className="w-3.5 h-3.5" />
+                {statusNotice}
+              </p>
+            )}
+          </div>
+
+          {/* Audio Envelope & Playback Sliders */}
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 pt-4 border-t"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Individual Volume
+                </span>
+                <span className="font-mono tabular-nums font-medium">
+                  {Math.round(volume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.05}
+                value={volume}
+                onChange={(e) => setVolume(parseFloat(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  <Sliders className="w-3.5 h-3.5" />
+                  Speed / Pitch
+                </span>
+                <span className="font-mono tabular-nums font-medium">
+                  {playbackRate.toFixed(2)}x
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={playbackRate}
+                onChange={(e) => setPlaybackRate(parseFloat(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Fade-In Effect
+                </span>
+                <span className="font-mono tabular-nums font-medium">{fadeIn.toFixed(2)}s</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={maxFadeAllowed}
+                step={0.05}
+                value={Math.min(fadeIn, maxFadeAllowed)}
+                onChange={(e) => setFadeIn(parseFloat(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Fade-Out / Release Effect
+                </span>
+                <span className="font-mono tabular-nums font-medium">{fadeOut.toFixed(2)}s</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={maxFadeAllowed}
+                step={0.05}
+                value={Math.min(fadeOut, maxFadeAllowed)}
+                onChange={(e) => setFadeOut(parseFloat(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
+          </div>
+
+          {/* Tags & Loop Row */}
+          <div
+            className="pt-4 border-t flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex-1 space-y-2">
+              <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                <Tag className="w-3.5 h-3.5" />
+                Tags (press Enter to add)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={tagInput}
+                  placeholder="meme, clutch, intro..."
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      handleAddTag(tagInput);
+                    }
+                  }}
+                  className="flex-1 h-8 px-2.5 text-xs rounded-lg border outline-none focus:border-[var(--accent-primary)]"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddTag(tagInput)}
+                  className="h-8 px-3 rounded-lg border text-xs font-medium hover:bg-[var(--bg-hover)] whitespace-nowrap"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                >
+                  Add Tag
+                </button>
+              </div>
+
+              {tags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {tags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => handleRemoveTag(tag)}
+                      className="inline-flex items-center gap-1 text-xs font-mono px-2 py-0.5 rounded border transition-colors hover:border-[var(--accent-danger)]"
+                      style={{
+                        backgroundColor: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                      title={`Remove tag ${tag}`}
+                    >
+                      <span>{tag}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {suggestedTags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  <span>Quick add:</span>
+                  {suggestedTags.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => handleAddTag(t)}
+                      className="hover:underline"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      +{t}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="sm:w-44 shrink-0 pt-5">
+              <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={loop}
+                  onChange={(e) => setLoop(e.target.checked)}
+                  className="accent-[var(--accent-primary)] w-3.5 h-3.5"
+                />
+                <span>Loop playback until stopped</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer Actions */}
+        <div
+          className="flex items-center justify-between gap-4 px-5 py-3.5 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              hardwareInputService.cancelLearn();
+              audioEngine.stopSound(sound.id);
+              onDelete(sound.id);
+              onClose();
+            }}
+            className="h-9 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors hover:bg-[var(--accent-danger-soft)] whitespace-nowrap"
+            style={{ color: 'var(--accent-danger)' }}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Delete Sound
+          </button>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                hardwareInputService.cancelLearn();
+                audioEngine.stopSound(sound.id);
+                onClose();
+              }}
+              className="h-9 px-4 rounded-lg border text-xs font-medium transition-colors hover:bg-[var(--bg-hover)] whitespace-nowrap"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleCommitSave}
+              className="h-9 px-4 rounded-lg text-xs font-medium transition-colors whitespace-nowrap"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-primary-fg)',
+              }}
+            >
+              Save Changes
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,238 @@
+import React from 'react';
+import { Play, Repeat, Scissors, Square, Star } from 'lucide-react';
+import type { SoundItem } from '../types/soundpad';
+import { formatDuration, formatHotkeyDisplay, getEffectiveDuration } from '../utils/audioMath';
+import { MiniWaveform } from './MiniWaveform';
+
+interface SoundListRowProps {
+  sound: SoundItem;
+  categoryName: string;
+  playProgress: number | null;
+  isRecordingHotkey: boolean;
+  onPressStart: (sound: SoundItem) => void;
+  onPressEnd: (sound: SoundItem) => void;
+  onStop: (soundId: string) => void;
+  onEdit: (sound: SoundItem) => void;
+  onToggleFavorite: (soundId: string) => void;
+  onVolumeChange: (soundId: string, volume: number) => void;
+  onStartHotkeyCapture: (soundId: string) => void;
+  onTagClick: (tag: string) => void;
+  onDragStartSound: (soundId: string) => void;
+}
+
+export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
+  ({
+    sound,
+    categoryName,
+    playProgress,
+    isRecordingHotkey,
+    onPressStart,
+    onPressEnd,
+    onStop,
+    onEdit,
+    onToggleFavorite,
+    onVolumeChange,
+    onStartHotkeyCapture,
+    onTagClick,
+    onDragStartSound,
+  }) => {
+    const isPlaying = playProgress !== null;
+    const effectiveDur = getEffectiveDuration(sound);
+    const isHoldMode = sound.triggerMode === 'hold';
+
+    const triggerProps = isHoldMode
+      ? {
+          onPointerDown: (e: React.PointerEvent) => {
+            if (e.button !== 0) return;
+            onPressStart(sound);
+          },
+          onPointerUp: () => onPressEnd(sound),
+          onPointerLeave: () => {
+            if (isPlaying) onPressEnd(sound);
+          },
+          onPointerCancel: () => onPressEnd(sound),
+        }
+      : {
+          onClick: () => (isPlaying ? onStop(sound.id) : onPressStart(sound)),
+        };
+
+    return (
+      <div
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData('text/cuepad-sound-id', sound.id);
+          e.dataTransfer.effectAllowed = 'move';
+          onDragStartSound(sound.id);
+        }}
+        className="grid grid-cols-[36px_minmax(150px,1.5fr)_minmax(110px,1fr)_96px_76px_124px_70px] items-center gap-3 px-3.5 py-2 border-b text-xs transition-colors hover:bg-[var(--bg-hover)] select-none"
+        style={{
+          borderColor: 'var(--border-subtle)',
+          backgroundColor: isPlaying ? 'var(--accent-playing-soft)' : 'transparent',
+        }}
+      >
+        {/* Play / Hold / Stop */}
+        <button
+          type="button"
+          {...triggerProps}
+          className="w-7 h-7 rounded-md flex items-center justify-center transition-colors"
+          style={{
+            backgroundColor: isPlaying ? 'var(--accent-playing)' : 'var(--bg-elevated)',
+            color: isPlaying ? '#ffffff' : 'var(--text-primary)',
+          }}
+          aria-label={isHoldMode ? `Hold to play ${sound.name}` : isPlaying ? `Stop ${sound.name}` : `Play ${sound.name}`}
+        >
+          {isPlaying && !isHoldMode ? (
+            <Square className="w-3 h-3 fill-current" />
+          ) : (
+            <Play className="w-3 h-3 fill-current" />
+          )}
+        </button>
+
+        {/* Title + Category, Mode, Hardware & Tags */}
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              {...triggerProps}
+              className="font-medium truncate text-left hover:underline"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {sound.name}
+            </button>
+            {sound.loop && (
+              <Repeat className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+            <span>{categoryName}</span>
+            {isHoldMode && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span style={{ color: 'var(--accent-primary)' }}>Hold</span>
+              </>
+            )}
+            {sound.hardwareBinding && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">{sound.hardwareBinding.label}</span>
+              </>
+            )}
+            {sound.tags.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                {sound.tags.slice(0, 3).map((tag, idx) => (
+                  <React.Fragment key={tag}>
+                    {idx > 0 && <span aria-hidden="true">,</span>}
+                    <button
+                      type="button"
+                      onClick={() => onTagClick(tag)}
+                      className="hover:underline hover:text-[var(--text-primary)]"
+                    >
+                      #{tag}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Mini Waveform */}
+        <button
+          type="button"
+          {...triggerProps}
+          className="w-full py-1"
+          aria-label={`Play waveform for ${sound.name}`}
+        >
+          <MiniWaveform
+            peaks={sound.peaks}
+            duration={sound.duration}
+            trimStart={sound.trimStart}
+            trimEnd={sound.trimEnd}
+            playProgress={playProgress}
+            height={22}
+          />
+        </button>
+
+        {/* Hotkey */}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => onStartHotkeyCapture(sound.id)}
+            className="h-6 px-2 rounded border font-mono text-[11px] tabular-nums whitespace-nowrap max-w-full truncate"
+            style={{
+              backgroundColor: isRecordingHotkey ? 'var(--accent-soft)' : 'var(--keycap-bg)',
+              borderColor: isRecordingHotkey ? 'var(--accent-primary)' : 'var(--keycap-border)',
+              color: isRecordingHotkey
+                ? 'var(--accent-primary)'
+                : sound.hotkey
+                ? 'var(--text-primary)'
+                : 'var(--text-muted)',
+            }}
+          >
+            {isRecordingHotkey
+              ? 'Press...'
+              : sound.hotkey
+              ? formatHotkeyDisplay(sound.hotkey)
+              : '+ Key'}
+          </button>
+        </div>
+
+        {/* Duration & LUFS */}
+        <div className="text-right font-mono tabular-nums">
+          <div style={{ color: 'var(--text-primary)' }}>{formatDuration(effectiveDur)}</div>
+          {sound.measuredLufs !== undefined && sound.measuredLufs !== null && (
+            <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              {sound.measuredLufs.toFixed(0)} LUFS
+            </div>
+          )}
+        </div>
+
+        {/* Inline Volume */}
+        <div className="flex items-center gap-1.5">
+          <input
+            type="range"
+            min={0}
+            max={2}
+            step={0.05}
+            value={sound.volume}
+            onChange={(e) => onVolumeChange(sound.id, parseFloat(e.target.value))}
+            aria-label={`Volume for ${sound.name}`}
+            className="studio-slider flex-1 min-w-0"
+          />
+          <span
+            className="w-8 text-right font-mono text-[11px] tabular-nums shrink-0"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {Math.round(sound.volume * 100)}%
+          </span>
+        </div>
+
+        {/* Actions */}
+        <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(sound.id)}
+            className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--bg-elevated)]"
+            style={{ color: sound.favorite ? 'var(--accent-warn)' : 'var(--text-muted)' }}
+            aria-label="Toggle favorite"
+          >
+            <Star className={`w-3.5 h-3.5 ${sound.favorite ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(sound)}
+            className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--bg-elevated)]"
+            style={{ color: 'var(--text-secondary)' }}
+            aria-label={`Edit ${sound.name}`}
+            title="Trim, fades, LUFS & bindings"
+          >
+            <Scissors className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+);
+
+SoundListRow.displayName = 'SoundListRow';
