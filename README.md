@@ -114,10 +114,7 @@ When running inside Tauri, CuePad automatically detects `window.__TAURI_INTERNAL
 
 ## Automated GitHub Builds & Signed Auto-Updates
 
-CuePad includes two ready-to-use GitHub Actions workflows:
-
-- **`.github/workflows/ci.yml`** — Runs TypeScript linting (`tsc --noEmit`), production Vite build, and Rust `cargo check` on every push and pull request.
-- **`.github/workflows/release.yml`** — Automatically builds signed desktop installers for **Windows (`.msi`, `.exe`)**, **macOS (Apple Silicon & Intel `.dmg`, `.app.tar.gz`)**, and **Linux (`.AppImage`, `.deb`)**, generates app icons from `public/cuepad-icon.png`, and publishes a signed `latest.json` updater manifest to GitHub Releases.
+CuePad includes a single GitHub Actions workflow (**`.github/workflows/release.yml`**) that runs TypeScript checks (`tsc --noEmit`), generates native app icons from `public/cuepad-icon.png`, builds signed desktop installers for **Windows (`.msi`, `.exe`)**, **macOS (Apple Silicon & Intel `.dmg`, `.app.tar.gz`)**, and **Linux (`.AppImage`, `.deb`)**, and publishes a signed `latest.json` updater manifest to GitHub Releases.
 
 ### One-Time Signing Setup (for Auto-Updates)
 
