@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Square, X } from 'lucide-react';
 import type { Category } from '../types/soundpad';
 import { formatTimecode } from '../utils/audioMath';
+import { useI18n } from '../i18n/I18nContext';
 
 interface MicRecorderModalProps {
   categories: Category[];
@@ -16,7 +17,8 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
   onRecordedBlob,
   onClose,
 }) => {
-  const [title, setTitle] = useState('Voice Clip');
+  const { t } = useI18n();
+  const [title, setTitle] = useState(() => t('mic.defaultClipName'));
   const [categoryId, setCategoryId] = useState(defaultCategoryId || categories[0]?.id || '');
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -111,7 +113,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
         setElapsedSec((performance.now() - started) / 1000);
       }, 50);
     } catch {
-      setError('Microphone permission was denied or no microphone was detected.');
+      setError(t('mic.permissionErr'));
       cleanupStreams();
     }
   };
@@ -127,10 +129,10 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
     if (!recordedBlob) return;
     setSaving(true);
     try {
-      await onRecordedBlob(recordedBlob, title.trim() || 'Voice Clip', categoryId);
+      await onRecordedBlob(recordedBlob, title.trim() || t('mic.defaultClipName'), categoryId);
       onClose();
     } catch {
-      setError('Could not decode the recorded audio clip.');
+      setError(t('mic.decodeErr'));
     } finally {
       setSaving(false);
     }
@@ -141,7 +143,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Record Audio Clip"
+      aria-label={t('mic.title')}
     >
       <div
         className="w-full max-w-md rounded-xl border overflow-hidden"
@@ -156,7 +158,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
         >
           <div className="flex items-center gap-2">
             <Mic className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <h2 className="text-sm font-semibold">Record New Sound</h2>
+            <h2 className="text-sm font-semibold">{t('mic.title')}</h2>
           </div>
           <button
             type="button"
@@ -166,7 +168,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
               onClose();
             }}
             className="p-1.5 rounded-md hover:bg-[var(--bg-hover)]"
-            aria-label="Close recorder"
+            aria-label={t('mic.close')}
           >
             <X className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
           </button>
@@ -176,7 +178,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                Clip Name
+                {t('mic.clipName')}
               </label>
               <input
                 type="text"
@@ -193,7 +195,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
 
             <div>
               <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                Category
+                {t('editor.category')}
               </label>
               <select
                 value={categoryId}
@@ -252,7 +254,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
                   }}
                 >
                   <Mic className="w-3.5 h-3.5" />
-                  {recordedBlob ? 'Record Again' : 'Start Recording'}
+                  {recordedBlob ? t('mic.recordAgain') : t('mic.startRecording')}
                 </button>
               ) : (
                 <button
@@ -265,7 +267,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
                   }}
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  Stop Recording
+                  {t('mic.stopRecording')}
                 </button>
               )}
             </div>
@@ -292,7 +294,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
             className="h-8 px-3.5 rounded-lg border text-xs font-medium hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -304,7 +306,7 @@ export const MicRecorderModal: React.FC<MicRecorderModalProps> = ({
               color: 'var(--accent-primary-fg)',
             }}
           >
-            {saving ? 'Adding...' : 'Add to Board'}
+            {saving ? t('mic.adding') : t('mic.addToBoard')}
           </button>
         </div>
       </div>

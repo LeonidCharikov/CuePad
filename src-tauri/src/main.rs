@@ -203,6 +203,33 @@ fn get_app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+#[tauri::command]
+fn window_minimize(window: tauri::Window) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::Window) -> Result<bool, String> {
+    let currently_max = window.is_maximized().map_err(|e| e.to_string())?;
+    if currently_max {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn window_is_maximized(window: tauri::Window) -> Result<bool, String> {
+    window.is_maximized().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_close(window: tauri::Window) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -213,7 +240,11 @@ fn main() {
             set_ptt_state,
             check_for_update,
             download_and_install_update,
-            get_app_version
+            get_app_version,
+            window_minimize,
+            window_toggle_maximize,
+            window_is_maximized,
+            window_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running CuePad desktop application");

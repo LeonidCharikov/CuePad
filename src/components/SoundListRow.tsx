@@ -3,6 +3,7 @@ import { Play, Repeat, Scissors, Square, Star } from 'lucide-react';
 import type { SoundItem } from '../types/soundpad';
 import { formatDuration, formatHotkeyDisplay, getEffectiveDuration } from '../utils/audioMath';
 import { MiniWaveform } from './MiniWaveform';
+import { useI18n } from '../i18n/I18nContext';
 
 interface SoundListRowProps {
   sound: SoundItem;
@@ -36,6 +37,7 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
     onTagClick,
     onDragStartSound,
   }) => {
+    const { t } = useI18n();
     const isPlaying = playProgress !== null;
     const effectiveDur = getEffectiveDuration(sound);
     const isHoldMode = sound.triggerMode === 'hold';
@@ -108,7 +110,7 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
             {isHoldMode && (
               <>
                 <span aria-hidden="true">·</span>
-                <span style={{ color: 'var(--accent-primary)' }}>Hold</span>
+                <span style={{ color: 'var(--accent-primary)' }}>{t('pad.hold')}</span>
               </>
             )}
             {sound.hardwareBinding && (
@@ -171,10 +173,10 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
             }}
           >
             {isRecordingHotkey
-              ? 'Press...'
+              ? t('common.pressShort')
               : sound.hotkey
               ? formatHotkeyDisplay(sound.hotkey)
-              : '+ Key'}
+              : t('common.addKey')}
           </button>
         </div>
 
@@ -215,7 +217,7 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
             onClick={() => onToggleFavorite(sound.id)}
             className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--bg-elevated)]"
             style={{ color: sound.favorite ? 'var(--accent-warn)' : 'var(--text-muted)' }}
-            aria-label="Toggle favorite"
+            aria-label={sound.favorite ? t('pad.favorited') : t('pad.favorite')}
           >
             <Star className={`w-3.5 h-3.5 ${sound.favorite ? 'fill-current' : ''}`} />
           </button>
@@ -224,8 +226,8 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
             onClick={() => onEdit(sound)}
             className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--bg-elevated)]"
             style={{ color: 'var(--text-secondary)' }}
-            aria-label={`Edit ${sound.name}`}
-            title="Trim, fades, LUFS & bindings"
+            aria-label={`${t('list.colEdit')}: ${sound.name}`}
+            title={t('pad.editTooltip')}
           >
             <Scissors className="w-3.5 h-3.5" />
           </button>

@@ -6,6 +6,7 @@ import {
   importSoundPack,
   triggerBlobDownload,
 } from '../services/soundPackService';
+import { useI18n } from '../i18n/I18nContext';
 
 interface SoundPackModalProps {
   sounds: SoundItem[];
@@ -25,7 +26,8 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
   onImportComplete,
   onClose,
 }) => {
-  const [packName, setPackName] = useState('My CuePad Pack');
+  const { t } = useI18n();
+  const [packName, setPackName] = useState(() => t('pack.defaultName'));
   const [scope, setScope] = useState<string>('all');
   const [keepHotkeys, setKeepHotkeys] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -40,7 +42,7 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
 
   const handleExport = async () => {
     if (soundsForExport.length === 0) {
-      setFeedback({ type: 'err', text: 'No sounds match the selected export scope.' });
+      setFeedback({ type: 'err', text: t('pack.noSoundsErr') });
       return;
     }
 
@@ -56,15 +58,16 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
-      triggerBlobDownload(blob, `${slug || 'cuepad-pack'}.cuepack`);
+      const filename = `${slug || 'cuepad-pack'}.cuepack`;
+      triggerBlobDownload(blob, filename);
       setFeedback({
         type: 'ok',
-        text: `Exported ${soundsForExport.length} sound${soundsForExport.length === 1 ? '' : 's'} into ${slug || 'cuepad-pack'}.cuepack`,
+        text: t('pack.exportedOk', { count: soundsForExport.length, file: filename }),
       });
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to export sound pack.',
+        text: err instanceof Error ? err.message : t('pack.exportFail'),
       });
     } finally {
       setBusy(false);
@@ -85,14 +88,22 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
       });
       setFeedback({
         type: 'ok',
-        text: `Imported ${result.importedSounds.length} sounds from "${result.packName}"${
-          result.skippedCount > 0 ? ` (${result.skippedCount} skipped)` : ''
-        }.`,
+        text:
+          result.skippedCount > 0
+            ? t('pack.importedOkSkipped', {
+                count: result.importedSounds.length,
+                name: result.packName,
+                skipped: result.skippedCount,
+              })
+            : t('pack.importedOk', {
+                count: result.importedSounds.length,
+                name: result.packName,
+              }),
       });
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Could not import sound pack.',
+        text: err instanceof Error ? err.message : t('pack.importFail'),
       });
     } finally {
       setBusy(false);
@@ -104,7 +115,7 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Export and Import Sound Packs"
+      aria-label={t('pack.title')}
     >
       <div
         className="w-full max-w-xl rounded-xl border overflow-hidden"
@@ -119,13 +130,13 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
         >
           <div className="flex items-center gap-2">
             <Package className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <h2 className="text-sm font-semibold">Sound Packs (.cuepack)</h2>
+            <h2 className="text-sm font-semibold">{t('pack.title')}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-md hover:bg-[var(--bg-hover)]"
-            aria-label="Close sound packs"
+            aria-label={t('pack.close')}
           >
             <X className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
           </button>
@@ -135,16 +146,16 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
           {/* Export Section */}
           <div className="space-y-3">
             <div>
-              <h3 className="text-xs font-semibold">Export Sound Pack</h3>
+              <h3 className="text-xs font-semibold">{t('pack.exportHeading')}</h3>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Bundles audio files, trim ranges, fade envelopes, volume levels, tags, and hotkeys into a single portable archive.
+                {t('pack.exportDesc')}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  Pack Name
+                  {t('pack.packName')}
                 </label>
                 <input
                   type="text"
@@ -161,7 +172,7 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
 
               <div>
                 <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  Include Sounds
+                  {t('pack.includeSounds')}
                 </label>
                 <select
                   value={scope}
@@ -173,15 +184,15 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
                     color: 'var(--text-primary)',
                   }}
                 >
-                  <option value="all">Entire Library ({sounds.length})</option>
+                  <option value="all">{t('pack.entireLibrary', { count: sounds.length })}</option>
                   <option value="favorites">
-                    Favorites ({sounds.filter((s) => s.favorite).length})
+                    {t('pack.favoritesScope', { count: sounds.filter((s) => s.favorite).length })}
                   </option>
                   {categories.map((cat) => {
                     const count = sounds.filter((s) => s.categoryId === cat.id).length;
                     return (
                       <option key={cat.id} value={cat.id}>
-                        Category: {cat.name} ({count})
+                        {t('pack.categoryScope', { name: cat.name, count })}
                       </option>
                     );
                   })}
@@ -200,7 +211,9 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
               }}
             >
               <Download className="w-3.5 h-3.5" />
-              {busy ? 'Packaging...' : `Export ${soundsForExport.length} Sound${soundsForExport.length === 1 ? '' : 's'}`}
+              {busy
+                ? t('pack.packaging')
+                : t('pack.exportBtn', { count: soundsForExport.length })}
             </button>
           </div>
 
@@ -209,9 +222,9 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
           {/* Import Section */}
           <div className="space-y-3">
             <div>
-              <h3 className="text-xs font-semibold">Import Sound Pack</h3>
+              <h3 className="text-xs font-semibold">{t('pack.importHeading')}</h3>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Merge a shared <span className="font-mono">.cuepack</span> or <span className="font-mono">.zip</span> archive into your local library. Conflicting hotkeys are automatically skipped.
+                {t('pack.importDesc')}
               </p>
             </div>
 
@@ -222,7 +235,7 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
                 onChange={(e) => setKeepHotkeys(e.target.checked)}
                 className="accent-[var(--accent-primary)]"
               />
-              Preserve non-conflicting hotkey bindings from pack
+              {t('pack.keepHotkeys')}
             </label>
 
             <input
@@ -250,7 +263,7 @@ export const SoundPackModal: React.FC<SoundPackModalProps> = ({
               }}
             >
               <Upload className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
-              <span>Choose a .cuepack file to import</span>
+              <span>{t('pack.chooseFile')}</span>
             </button>
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Mic, Radio, Square, Usb, Volume2, VolumeX } from 'lucide-react';
 import type {
   ActiveVoiceProgress,
@@ -8,6 +8,7 @@ import type {
 } from '../types/soundpad';
 import { formatHotkeyDisplay } from '../utils/audioMath';
 import { audioEngine } from '../services/audioEngine';
+import { useI18n } from '../i18n/I18nContext';
 
 interface MasterDeckProps {
   settings: AppSettings;
@@ -30,18 +31,29 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
   onStopAll,
   onOpenDesktopModal,
 }) => {
-  const [level, setLevel] = useState(0);
+  const { t } = useI18n();
+  const meterBarRef = useRef<HTMLDivElement | null>(null);
   const activeCount = activeVoices.length;
 
   useEffect(() => {
+    const bar = meterBarRef.current;
     if (activeCount === 0) {
-      setLevel(0);
+      if (bar) {
+        bar.style.transform = 'scaleX(0)';
+        bar.style.backgroundColor = 'var(--accent-playing)';
+      }
       return;
     }
 
     let rafId = 0;
     const loop = () => {
-      setLevel(audioEngine.getMasterLevel());
+      const level = audioEngine.getMasterLevel();
+      const el = meterBarRef.current;
+      if (el) {
+        el.style.transform = `scaleX(${Math.max(0, Math.min(1, level))})`;
+        el.style.backgroundColor =
+          level > 0.85 ? 'var(--accent-warn)' : 'var(--accent-playing)';
+      }
       rafId = requestAnimationFrame(loop);
     };
     rafId = requestAnimationFrame(loop);
@@ -51,10 +63,10 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
 
   const hotkeyModeShort =
     bridgeStatus.mode === 'tauri'
-      ? 'OS Hotkeys'
+      ? t('deck.osHotkeys')
       : bridgeStatus.mode === 'companion'
-      ? 'Companion'
-      : 'Audio & MIDI';
+      ? t('deck.companion')
+      : t('deck.audioMidi');
 
   const hasHardwareConnected =
     hardwareStatus.streamDeckConnected || hardwareStatus.midiInputs.length > 0;
@@ -81,7 +93,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
           }}
         >
           <Square className="w-3 h-3 fill-current" />
-          <span>Stop All</span>
+          <span>{t('deck.stopAll')}</span>
           <span className="font-mono text-[10px] opacity-80">
             {formatHotkeyDisplay(settings.stopAllHotkey)}
           </span>
@@ -94,7 +106,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
             borderColor: 'var(--border-subtle)',
           }}
           role="group"
-          aria-label="Playback voice mode"
+          aria-label={t('deck.voiceModeAria')}
         >
           <button
             type="button"
@@ -109,7 +121,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
                   : 'var(--text-muted)',
             }}
           >
-            Overlap
+            {t('deck.overlap')}
           </button>
           <button
             type="button"
@@ -124,7 +136,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
                   : 'var(--text-muted)',
             }}
           >
-            Single Voice
+            {t('deck.singleVoice')}
           </button>
         </div>
 
@@ -139,10 +151,14 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
               borderColor: pttHolding ? 'var(--accent-playing)' : 'var(--border-subtle)',
               color: pttHolding ? 'var(--accent-playing)' : 'var(--text-muted)',
             }}
-            title="Auto Push-to-Talk injection settings"
+            title={t('deck.pttTooltip')}
           >
             <Mic className="w-3 h-3" />
-            <span>{pttHolding ? `PTT Holding ${settings.pttKey}` : `PTT ${settings.pttKey}`}</span>
+            <span>
+              {pttHolding
+                ? t('deck.pttHolding', { key: settings.pttKey })
+                : t('deck.pttIdle', { key: settings.pttKey })}
+            </span>
           </button>
         )}
       </div>
@@ -153,7 +169,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
           className="text-[11px] font-mono tabular-nums whitespace-nowrap"
           style={{ color: 'var(--text-muted)' }}
         >
-          {activeCount > 0 ? `${activeCount} playing` : 'Ready'}
+          {activeCount > 0 ? t('deck.playingCount', { count: activeCount }) : t('common.ready')}
         </span>
         <div
           className="flex-1 h-1.5 rounded-full overflow-hidden"
@@ -161,10 +177,11 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
           aria-hidden="true"
         >
           <div
-            className="h-full origin-left transition-transform duration-75"
+            ref={meterBarRef}
+            className="h-full origin-left will-change-transform"
             style={{
-              transform: `scaleX(${Math.max(0, Math.min(1, level))})`,
-              backgroundColor: level > 0.85 ? 'var(--accent-warn)' : 'var(--accent-playing)',
+              transform: 'scaleX(0)',
+              backgroundColor: 'var(--accent-playing)',
             }}
           />
         </div>
@@ -178,8 +195,8 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
             onClick={() => onUpdateSettings({ muted: !settings.muted })}
             className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-[var(--bg-hover)]"
             style={{ color: settings.muted ? 'var(--accent-danger)' : 'var(--text-secondary)' }}
-            aria-label={settings.muted ? 'Unmute master output' : 'Mute master output'}
-            title={settings.muted ? 'Unmute' : 'Mute'}
+            aria-label={settings.muted ? t('deck.unmute') : t('deck.mute')}
+            title={settings.muted ? t('deck.unmute') : t('deck.mute')}
           >
             {settings.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -196,7 +213,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
                 muted: false,
               })
             }
-            aria-label="Master volume"
+            aria-label={t('deck.masterVolume')}
             className="studio-slider w-24 sm:w-28"
           />
 
@@ -216,7 +233,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
             borderColor: hasHardwareConnected ? 'var(--accent-primary)' : 'var(--border-subtle)',
             color: hasHardwareConnected ? 'var(--accent-primary)' : 'var(--text-secondary)',
           }}
-          title="Audio routing, Auto-PTT, MIDI & Stream Deck"
+          title={t('deck.setupTooltip')}
         >
           {hasHardwareConnected ? (
             <Usb className="w-3.5 h-3.5" />
@@ -224,7 +241,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
             <Radio className="w-3.5 h-3.5" />
           )}
           <span className="hidden lg:inline">
-            {hasHardwareConnected ? 'Hardware Ready' : hotkeyModeShort}
+            {hasHardwareConnected ? t('deck.hardwareReady') : hotkeyModeShort}
           </span>
         </button>
       </div>

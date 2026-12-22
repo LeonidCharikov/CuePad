@@ -61,6 +61,11 @@ import { SoundEditorModal } from './components/SoundEditorModal';
 import { SoundPackModal } from './components/SoundPackModal';
 import { DesktopHotkeyModal, type DesktopModalTab } from './components/DesktopHotkeyModal';
 import { MicRecorderModal } from './components/MicRecorderModal';
+import { WindowControls } from './components/WindowControls';
+import { LanguageToggle } from './components/LanguageToggle';
+import { toggleMaximizeWindow } from './services/windowControlService';
+import { I18nProvider } from './i18n/I18nContext';
+import { TRANSLATIONS, type TranslationKey } from './i18n/translations';
 
 const THEME_ORDER: ThemeMode[] = ['dark', 'oled', 'light'];
 
@@ -103,6 +108,20 @@ export default function App() {
   const pttActiveRef = useRef(false);
   const soundsRef = useRef<SoundItem[]>(sounds);
   soundsRef.current = sounds;
+
+  const t = useCallback(
+    (key: TranslationKey, params?: Record<string, string | number>): string => {
+      const dict = TRANSLATIONS[settings.language] ?? TRANSLATIONS.en;
+      let text = dict[key] ?? TRANSLATIONS.en[key];
+      if (params) {
+        for (const [k, v] of Object.entries(params)) {
+          text = text.replaceAll(`{${k}}`, String(v));
+        }
+      }
+      return text;
+    },
+    [settings.language]
+  );
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -162,16 +181,17 @@ export default function App() {
     };
   }, []);
 
-  // Apply semantic theme to documentElement
+  // Apply semantic theme & active language to documentElement
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', settings.theme);
+    root.lang = settings.language;
     if (settings.theme === 'light') {
       root.classList.remove('dark');
     } else {
       root.classList.add('dark');
     }
-  }, [settings.theme]);
+  }, [settings.theme, settings.language]);
 
   // Keep audio engine & MIDI LED preference synced with settings
   useEffect(() => {
@@ -299,10 +319,10 @@ export default function App() {
           )
         );
       } catch {
-        showToast(`Could not play "${sound.name}". Audio buffer may be missing.`);
+        showToast(t('toast.playErr', { name: sound.name }));
       }
     },
-    [persistSounds, showToast]
+    [persistSounds, showToast, t]
   );
 
   // Unified Trigger Press & Release handler (supports One-Shot, Hold-to-Play, and Toggle)
@@ -405,7 +425,7 @@ export default function App() {
             prev.map((s) => (s.id === recordingHotkeySoundId ? { ...s, hotkey: '' } : s))
           );
           setRecordingHotkeySoundId(null);
-          showToast('Hotkey cleared.');
+          showToast(t('toast.hotkeyCleared'));
           return;
         }
 
@@ -426,8 +446,8 @@ export default function App() {
         setRecordingHotkeySoundId(null);
         showToast(
           conflict
-            ? `Assigned ${acc} (moved from "${conflict.name}").`
-            : `Assigned hotkey ${acc}.`
+            ? t('toast.hotkeyMoved', { acc, name: conflict.name })
+            : t('toast.hotkeyAssigned', { acc })
         );
         return;
       }
@@ -536,10 +556,10 @@ export default function App() {
         );
       }
 
-      showToast(`Matched ${updates.size} sounds to ${targetLufs} LUFS.`);
+      showToast(t('toast.lufsMatched', { count: updates.size, target: targetLufs }));
       return updates.size;
     },
-    [persistSounds, showToast]
+    [persistSounds, showToast, t]
   );
 
   const defaultCategoryIdForAdd = useMemo(() => {
@@ -628,19 +648,17 @@ export default function App() {
 
       if (addedAudioCount > 0 && importedPackCount > 0) {
         showToast(
-          `Added ${addedAudioCount} audio file(s) and imported ${importedPackCount} pack sound(s).`
+          t('toast.addedMixed', { audio: addedAudioCount, pack: importedPackCount })
         );
       } else if (addedAudioCount > 0) {
-        showToast(`Added ${addedAudioCount} sound${addedAudioCount === 1 ? '' : 's'} to board.`);
+        showToast(t('toast.addedAudio', { count: addedAudioCount }));
       } else if (importedPackCount > 0) {
-        showToast(
-          `Imported ${importedPackCount} sound${importedPackCount === 1 ? '' : 's'} from pack.`
-        );
+        showToast(t('toast.importedPack', { count: importedPackCount }));
       } else if (failedCount > 0) {
-        showToast('Unsupported or unreadable audio file.');
+        showToast(t('toast.unsupportedFile'));
       }
     },
-    [categories, defaultCategoryIdForAdd, persistCategories, persistSounds, showToast]
+    [categories, defaultCategoryIdForAdd, persistCategories, persistSounds, showToast, t]
   );
 
   const handleRecordedClip = useCallback(
@@ -676,10 +694,10 @@ export default function App() {
       };
 
       persistSounds((prev) => [...prev, newSound]);
-      showToast(`Recorded "${title}". Opening trimmer...`);
+      showToast(t('toast.recordedClip', { title }));
       setEditingSoundId(id);
     },
-    [defaultCategoryIdForAdd, persistSounds, showToast]
+    [defaultCategoryIdForAdd, persistSounds, showToast, t]
   );
 
   const handleSaveEditedSound = useCallback(
@@ -700,9 +718,9 @@ export default function App() {
           return next;
         })
       );
-      showToast(`Saved "${updated.name}".`);
+      showToast(t('toast.savedSound', { name: updated.name }));
     },
-    [persistSounds, showToast]
+    [persistSounds, showToast, t]
   );
 
   const handleDeleteSound = useCallback(
@@ -711,9 +729,9 @@ export default function App() {
       audioEngine.invalidateCache(soundId);
       void deleteAudioBlob(soundId);
       persistSounds((prev) => prev.filter((s) => s.id !== soundId));
-      showToast('Sound deleted.');
+      showToast(t('toast.deletedSound'));
     },
-    [persistSounds, showToast]
+    [persistSounds, showToast, t]
   );
 
   const handleToggleFavorite = useCallback(
@@ -743,9 +761,9 @@ export default function App() {
       };
       persistCategories((prev) => [...prev, created]);
       setSelectedCategory(created.id);
-      showToast(`Created category "${name}".`);
+      showToast(t('toast.createdCategory', { name }));
     },
-    [persistCategories, showToast]
+    [persistCategories, showToast, t]
   );
 
   const handleRenameCategory = useCallback(
@@ -768,9 +786,9 @@ export default function App() {
       if (selectedCategory === id) {
         setSelectedCategory('all');
       }
-      showToast(`Category removed. Sounds moved to "${remaining[0].name}".`);
+      showToast(t('toast.removedCategory', { name: remaining[0].name }));
     },
-    [categories, persistCategories, persistSounds, selectedCategory, showToast]
+    [categories, persistCategories, persistSounds, selectedCategory, showToast, t]
   );
 
   const handleMoveSoundToCategory = useCallback(
@@ -780,10 +798,10 @@ export default function App() {
         prev.map((s) => (s.id === soundId ? { ...s, categoryId } : s))
       );
       if (cat) {
-        showToast(`Moved sound to "${cat.name}".`);
+        showToast(t('toast.movedCategory', { name: cat.name }));
       }
     },
-    [categories, persistSounds, showToast]
+    [categories, persistSounds, showToast, t]
   );
 
   const handleToggleTag = useCallback((tag: string) => {
@@ -791,6 +809,16 @@ export default function App() {
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
   }, []);
+
+  const handleEditSound = useCallback((sound: SoundItem) => {
+    setEditingSoundId(sound.id);
+  }, []);
+
+  const handleStartHotkeyCapture = useCallback((soundId: string) => {
+    setRecordingHotkeySoundId((prev) => (prev === soundId ? null : soundId));
+  }, []);
+
+  const handleNoopDragStart = useCallback(() => {}, []);
 
   const cycleTheme = () => {
     const idx = THEME_ORDER.indexOf(settings.theme);
@@ -832,17 +860,25 @@ export default function App() {
 
   const activeViewHeading =
     selectedCategory === 'all'
-      ? 'All Sounds'
+      ? t('header.allSounds')
       : selectedCategory === 'favorites'
-      ? 'Favorites'
-      : categoryNameById.get(selectedCategory) ?? 'Sounds';
+      ? t('header.favorites')
+      : categoryNameById.get(selectedCategory) ?? t('header.sounds');
 
   const ThemeIcon =
     settings.theme === 'light' ? Sun : settings.theme === 'oled' ? Contrast : Moon;
 
+  const themeLabel =
+    settings.theme === 'light'
+      ? t('header.theme.light')
+      : settings.theme === 'oled'
+      ? t('header.theme.oled')
+      : t('header.theme.dark');
+
   return (
-    <div
-      className="h-screen w-screen flex flex-col overflow-hidden"
+    <I18nProvider language={settings.language}>
+      <div
+        className="h-screen w-screen flex flex-col overflow-hidden"
       style={{
         backgroundColor: 'var(--bg-canvas)',
         color: 'var(--text-primary)',
@@ -966,35 +1002,46 @@ export default function App() {
               type="button"
               className="flex-1 bg-black/55"
               onClick={() => setMobileMenuOpen(false)}
-              aria-label="Close navigation menu"
+              aria-label={t('header.closeMenu')}
             />
           </div>
         )}
 
         {/* Right Main Content Column */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-          {/* Top Workspace Header */}
+          {/* Top Workspace Header (Seamless draggable Tauri titlebar region) */}
           <header
-            className="h-14 shrink-0 px-4 lg:px-6 border-b flex items-center justify-between gap-4"
+            data-tauri-drag-region
+            onDoubleClick={(e) => {
+              if (e.target === e.currentTarget) {
+                void toggleMaximizeWindow();
+              }
+            }}
+            className="h-14 shrink-0 px-4 lg:px-5 border-b flex items-center justify-between gap-4 select-none"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div data-tauri-drag-region className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)]"
-                aria-label="Open categories"
+                aria-label={t('header.openCategories')}
               >
                 <Menu className="w-4 h-4" />
               </button>
 
-              <div className="flex items-baseline gap-2 min-w-0">
-                <h1 className="text-sm font-semibold truncate">{activeViewHeading}</h1>
+              <div
+                data-tauri-drag-region
+                className="flex items-baseline gap-2 min-w-0"
+              >
+                <h1 className="text-sm font-semibold truncate pointer-events-none">
+                  {activeViewHeading}
+                </h1>
                 <span
-                  className="text-xs font-mono tabular-nums shrink-0"
+                  className="text-xs font-mono tabular-nums shrink-0 pointer-events-none"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {visibleSounds.length}
@@ -1012,7 +1059,7 @@ export default function App() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search sounds, #tags, or hotkeys..."
+                placeholder={t('header.searchPlaceholder')}
                 className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border outline-none focus:border-[var(--accent-primary)] transition-colors"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
@@ -1025,7 +1072,7 @@ export default function App() {
                   type="button"
                   onClick={() => setSearchQuery('')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-[var(--bg-hover)]"
-                  aria-label="Clear search"
+                  aria-label={t('header.clearSearch')}
                 >
                   <X className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
                 </button>
@@ -1037,7 +1084,7 @@ export default function App() {
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SoundSortKey)}
-                aria-label="Sort sounds"
+                aria-label={t('header.sortAria')}
                 className="hidden lg:block h-8 px-2.5 text-xs rounded-lg border outline-none"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
@@ -1045,11 +1092,11 @@ export default function App() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                <option value="order">Sort: Added</option>
-                <option value="name">Sort: Name</option>
-                <option value="hotkey">Sort: Hotkey</option>
-                <option value="duration">Sort: Length</option>
-                <option value="recent">Sort: Recent</option>
+                <option value="order">{t('header.sort.order')}</option>
+                <option value="name">{t('header.sort.name')}</option>
+                <option value="hotkey">{t('header.sort.hotkey')}</option>
+                <option value="duration">{t('header.sort.duration')}</option>
+                <option value="recent">{t('header.sort.recent')}</option>
               </select>
 
               <div
@@ -1069,8 +1116,8 @@ export default function App() {
                     color:
                       settings.viewMode === 'grid' ? 'var(--text-primary)' : 'var(--text-muted)',
                   }}
-                  aria-label="Pad grid view"
-                  title="Grid view"
+                  aria-label={t('header.gridViewAria')}
+                  title={t('header.gridView')}
                 >
                   <LayoutGrid className="w-3.5 h-3.5" />
                 </button>
@@ -1084,12 +1131,17 @@ export default function App() {
                     color:
                       settings.viewMode === 'list' ? 'var(--text-primary)' : 'var(--text-muted)',
                   }}
-                  aria-label="Compact list view"
-                  title="List view"
+                  aria-label={t('header.listViewAria')}
+                  title={t('header.listView')}
                 >
                   <List className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              <LanguageToggle
+                language={settings.language}
+                onToggle={(next) => updateSettings({ language: next })}
+              />
 
               <button
                 type="button"
@@ -1099,8 +1151,8 @@ export default function App() {
                   borderColor: 'var(--border-subtle)',
                   color: 'var(--text-secondary)',
                 }}
-                title={`Theme: ${settings.theme} (click to switch)`}
-                aria-label="Switch theme"
+                title={t('header.themeTooltip', { theme: themeLabel })}
+                aria-label={t('header.switchTheme')}
               >
                 <ThemeIcon className="w-3.5 h-3.5" />
               </button>
@@ -1115,8 +1167,10 @@ export default function App() {
                 }}
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Audio</span>
+                <span>{t('header.addAudio')}</span>
               </button>
+
+              <WindowControls />
             </div>
           </header>
 
@@ -1130,7 +1184,7 @@ export default function App() {
               }}
             >
               <div className="flex items-center flex-wrap gap-2">
-                <span style={{ color: 'var(--text-muted)' }}>Filtered by tags:</span>
+                <span style={{ color: 'var(--text-muted)' }}>{t('board.filteredByTags')}</span>
                 {selectedTags.map((tag) => (
                   <button
                     key={tag}
@@ -1154,7 +1208,7 @@ export default function App() {
                 className="text-xs hover:underline whitespace-nowrap"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                Clear filters
+                {t('board.clearFilters')}
               </button>
             </div>
           )}
@@ -1187,12 +1241,10 @@ export default function App() {
                   <Upload className="w-5 h-5" />
                 </div>
                 <h2 className="text-sm font-semibold">
-                  {sounds.length === 0 ? 'Your soundboard is empty' : 'No matching sounds'}
+                  {sounds.length === 0 ? t('board.emptyTitle') : t('board.noMatchesTitle')}
                 </h2>
                 <p className="text-xs mt-1.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                  {sounds.length === 0
-                    ? 'Drop MP3, WAV, OGG, FLAC, or .cuepack files anywhere in this window to create pads and bind hotkeys.'
-                    : 'Try clearing your search query or active tag filters, or add a new audio clip to this category.'}
+                  {sounds.length === 0 ? t('board.emptyDesc') : t('board.noMatchesDesc')}
                 </p>
                 <div className="mt-4 flex items-center gap-2.5">
                   {(searchQuery || selectedTags.length > 0) && (
@@ -1205,7 +1257,7 @@ export default function App() {
                       className="h-8 px-3.5 rounded-lg border text-xs font-medium hover:bg-[var(--bg-hover)]"
                       style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                     >
-                      Reset Filters
+                      {t('board.resetFilters')}
                     </button>
                   )}
                   <button
@@ -1217,7 +1269,7 @@ export default function App() {
                       color: 'var(--accent-primary-fg)',
                     }}
                   >
-                    Add Audio Files
+                    {t('board.addAudioFiles')}
                   </button>
                 </div>
               </div>
@@ -1227,20 +1279,18 @@ export default function App() {
                   <SoundPadCard
                     key={sound.id}
                     sound={sound}
-                    categoryName={categoryNameById.get(sound.categoryId) ?? 'General'}
+                    categoryName={categoryNameById.get(sound.categoryId) ?? t('common.general')}
                     playProgress={voiceProgressBySoundId.get(sound.id) ?? null}
                     isRecordingHotkey={recordingHotkeySoundId === sound.id}
                     onPressStart={handleTriggerPress}
                     onPressEnd={handleTriggerRelease}
                     onStop={handleStopSound}
-                    onEdit={(s) => setEditingSoundId(s.id)}
+                    onEdit={handleEditSound}
                     onToggleFavorite={handleToggleFavorite}
                     onVolumeChange={handleVolumeChange}
-                    onStartHotkeyCapture={(id) =>
-                      setRecordingHotkeySoundId((prev) => (prev === id ? null : id))
-                    }
+                    onStartHotkeyCapture={handleStartHotkeyCapture}
                     onTagClick={handleToggleTag}
-                    onDragStartSound={() => {}}
+                    onDragStartSound={handleNoopDragStart}
                   />
                 ))}
               </div>
@@ -1260,32 +1310,30 @@ export default function App() {
                   }}
                 >
                   <span />
-                  <span>Sound</span>
-                  <span>Waveform</span>
-                  <span className="text-right">Hotkey</span>
-                  <span className="text-right">Length</span>
-                  <span className="text-right">Volume</span>
-                  <span className="text-right">Edit</span>
+                  <span>{t('list.colSound')}</span>
+                  <span>{t('list.colWaveform')}</span>
+                  <span className="text-right">{t('list.colHotkey')}</span>
+                  <span className="text-right">{t('list.colLength')}</span>
+                  <span className="text-right">{t('list.colVolume')}</span>
+                  <span className="text-right">{t('list.colEdit')}</span>
                 </div>
 
                 {visibleSounds.map((sound) => (
                   <SoundListRow
                     key={sound.id}
                     sound={sound}
-                    categoryName={categoryNameById.get(sound.categoryId) ?? 'General'}
+                    categoryName={categoryNameById.get(sound.categoryId) ?? t('common.general')}
                     playProgress={voiceProgressBySoundId.get(sound.id) ?? null}
                     isRecordingHotkey={recordingHotkeySoundId === sound.id}
                     onPressStart={handleTriggerPress}
                     onPressEnd={handleTriggerRelease}
                     onStop={handleStopSound}
-                    onEdit={(s) => setEditingSoundId(s.id)}
+                    onEdit={handleEditSound}
                     onToggleFavorite={handleToggleFavorite}
                     onVolumeChange={handleVolumeChange}
-                    onStartHotkeyCapture={(id) =>
-                      setRecordingHotkeySoundId((prev) => (prev === id ? null : id))
-                    }
+                    onStartHotkeyCapture={handleStartHotkeyCapture}
                     onTagClick={handleToggleTag}
-                    onDragStartSound={() => {}}
+                    onDragStartSound={handleNoopDragStart}
                   />
                 ))}
               </div>
@@ -1304,9 +1352,9 @@ export default function App() {
               }}
             >
               <Upload className="w-7 h-7 mx-auto mb-2" style={{ color: 'var(--accent-primary)' }} />
-              <p className="text-sm font-semibold">Drop audio files or .cuepack archive</p>
+              <p className="text-sm font-semibold">{t('board.dropTitle')}</p>
               <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-                Supports MP3, WAV, OGG, FLAC, M4A, WebM, and CuePad packs
+                {t('board.dropSubtitle')}
               </p>
             </div>
           </div>
@@ -1352,7 +1400,9 @@ export default function App() {
             if (res.sounds.length > 0) {
               persistSounds((prev) => [...prev, ...res.sounds]);
             }
-            showToast(`Imported ${res.sounds.length} sounds from "${res.packName}".`);
+            showToast(
+              t('toast.importedNamedPack', { count: res.sounds.length, name: res.packName })
+            );
           }}
           onClose={() => setShowPackModal(false)}
         />
@@ -1398,5 +1448,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </I18nProvider>
   );
 }

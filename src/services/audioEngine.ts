@@ -42,10 +42,15 @@ class CuePadAudioEngine {
   private masterGain: GainNode | null = null;
   private monitorGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
-  private bufferCache = new Map<string, AudioBuffer>();
+  private analyserScratch: Uint8Array<ArrayBuffer> | null = null;
+  private bufferCache = new Map<string, { buffer: AudioBuffer; byteSize: number }>();
+  private cachedBytes = 0;
+  private readonly maxCacheBytes = 64 * 1024 * 1024; // 64 MB decoded PCM cap
+  private readonly maxCacheEntries = 48;
   private activeVoices = new Map<string, ActiveVoice>();
   private listeners = new Set<VoiceListener>();
   private rafId: number | null = null;
+  private lastEmitMs = 0;
 
   private masterVolume = 1.0;
   private muted = false;
@@ -187,8 +192,44 @@ class CuePadAudioEngine {
     }
   }
 
+  private estimateBufferBytes(buffer: AudioBuffer): number {
+    return buffer.length * buffer.numberOfChannels * 4;
+  }
+
+  private putCachedBuffer(soundId: string, buffer: AudioBuffer): void {
+    const existing = this.bufferCache.get(soundId);
+    if (existing) {
+      this.cachedBytes -= existing.byteSize;
+      this.bufferCache.delete(soundId);
+    }
+
+    const byteSize = this.estimateBufferBytes(buffer);
+    this.bufferCache.set(soundId, { buffer, byteSize });
+    this.cachedBytes += byteSize;
+
+    // Evict least-recently-used idle buffers when memory budget is exceeded
+    if (this.cachedBytes > this.maxCacheBytes || this.bufferCache.size > this.maxCacheEntries) {
+      const playingIds = new Set<string>();
+      for (const v of this.activeVoices.values()) {
+        playingIds.add(v.soundId);
+      }
+      for (const [key, entry] of this.bufferCache.entries()) {
+        if (this.cachedBytes <= this.maxCacheBytes && this.bufferCache.size <= this.maxCacheEntries) {
+          break;
+        }
+        if (key === soundId || playingIds.has(key)) continue;
+        this.bufferCache.delete(key);
+        this.cachedBytes = Math.max(0, this.cachedBytes - entry.byteSize);
+      }
+    }
+  }
+
   public invalidateCache(soundId: string): void {
-    this.bufferCache.delete(soundId);
+    const existing = this.bufferCache.get(soundId);
+    if (existing) {
+      this.cachedBytes = Math.max(0, this.cachedBytes - existing.byteSize);
+      this.bufferCache.delete(soundId);
+    }
   }
 
   public isSoundPlaying(soundId: string): boolean {
@@ -216,13 +257,18 @@ class CuePadAudioEngine {
 
   public async getBuffer(soundId: string): Promise<AudioBuffer | null> {
     const cached = this.bufferCache.get(soundId);
-    if (cached) return cached;
+    if (cached) {
+      // Refresh LRU position
+      this.bufferCache.delete(soundId);
+      this.bufferCache.set(soundId, cached);
+      return cached.buffer;
+    }
 
     const blob = await getAudioBlob(soundId);
     if (!blob) return null;
 
     const { buffer } = await this.decodeBlob(blob);
-    this.bufferCache.set(soundId, buffer);
+    this.putCachedBuffer(soundId, buffer);
     return buffer;
   }
 
@@ -525,14 +571,17 @@ class CuePadAudioEngine {
 
   public getMasterLevel(): number {
     if (!this.analyser || this.activeVoices.size === 0 || this.muted) return 0;
-    const data = new Uint8Array(this.analyser.frequencyBinCount);
-    this.analyser.getByteTimeDomainData(data);
+    const binCount = this.analyser.frequencyBinCount;
+    if (!this.analyserScratch || this.analyserScratch.length !== binCount) {
+      this.analyserScratch = new Uint8Array(new ArrayBuffer(binCount));
+    }
+    this.analyser.getByteTimeDomainData(this.analyserScratch);
     let sumSq = 0;
-    for (let i = 0; i < data.length; i++) {
-      const norm = (data[i] - 128) / 128;
+    for (let i = 0; i < binCount; i++) {
+      const norm = (this.analyserScratch[i] - 128) / 128;
       sumSq += norm * norm;
     }
-    const rms = Math.sqrt(sumSq / data.length);
+    const rms = Math.sqrt(sumSq / binCount);
     return clamp(rms * 2.4, 0, 1);
   }
 
@@ -577,7 +626,7 @@ class CuePadAudioEngine {
     });
 
     const decoded = await this.decodeBlob(wavBlob);
-    this.bufferCache.set(soundId, decoded.buffer);
+    this.putCachedBuffer(soundId, decoded.buffer);
     return {
       blob: wavBlob,
       duration: decoded.duration,
@@ -588,8 +637,13 @@ class CuePadAudioEngine {
 
   private startTicker(): void {
     if (this.rafId !== null) return;
-    const tick = () => {
-      this.emitVoices();
+    this.lastEmitMs = 0;
+    const tick = (nowMs: number) => {
+      // Throttle UI progress snapshots to ~30 FPS to keep CPU minimal while gaming
+      if (nowMs - this.lastEmitMs >= 33) {
+        this.lastEmitMs = nowMs;
+        this.emitVoices();
+      }
       if (this.activeVoices.size > 0) {
         this.rafId = requestAnimationFrame(tick);
       } else {

@@ -24,6 +24,7 @@ import { audioEngine } from '../services/audioEngine';
 import { globalHotkeyBridge } from '../services/globalHotkeyService';
 import { hardwareInputService } from '../services/hardwareInputService';
 import { updaterService, type UpdaterState } from '../services/updaterService';
+import { useI18n } from '../i18n/I18nContext';
 
 export type DesktopModalTab = 'audio' | 'hotkeys' | 'hardware' | 'updates';
 
@@ -50,9 +51,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
   onBatchNormalizeLufs,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<DesktopModalTab>(initialTab);
   const [devices, setDevices] = useState<AudioOutputDevice[]>([
-    { deviceId: 'default', label: 'System Default Output' },
+    { deviceId: 'default', label: t('settings.defaultOutput') },
   ]);
   const [recordingKeyFor, setRecordingKeyFor] = useState<'stop' | 'ptt' | null>(null);
   const [wsUrl, setWsUrl] = useState(settings.companionWsUrl);
@@ -91,26 +93,22 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
 
   const modeLabel =
     bridgeStatus.mode === 'tauri'
-      ? 'Native Desktop (OS-Wide Hotkeys & Auto-PTT Active)'
+      ? t('settings.modeTauri')
       : bridgeStatus.mode === 'companion'
-      ? 'Local Companion Bridge Connected'
-      : 'Browser Window Mode';
+      ? t('settings.modeCompanion')
+      : t('settings.modeBrowser');
 
   const handleConnectMidi = async () => {
     setHardwareNotice(null);
     const res = await hardwareInputService.connectMidi();
-    setHardwareNotice(
-      res.ok ? 'WebMIDI connected. Press any MIDI pad in the Sound Editor to bind it.' : res.error ?? 'Failed to connect MIDI.'
-    );
+    setHardwareNotice(res.ok ? t('settings.midiConnected') : res.error ?? t('settings.midiFail'));
   };
 
   const handleConnectStreamDeck = async () => {
     setHardwareNotice(null);
     const res = await hardwareInputService.connectStreamDeck();
     setHardwareNotice(
-      res.ok
-        ? 'Elgato Stream Deck connected via WebHID. Open any sound to learn a button.'
-        : res.error ?? 'Could not connect Stream Deck.'
+      res.ok ? t('settings.streamDeckConnected') : res.error ?? t('settings.streamDeckFail')
     );
   };
 
@@ -120,7 +118,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
     try {
       const updatedCount = await onBatchNormalizeLufs(settings.targetLufs);
       setBatchNotice(
-        `Matched ${updatedCount} sound${updatedCount === 1 ? '' : 's'} to ${settings.targetLufs} LUFS.`
+        t('settings.matchedNotice', { count: updatedCount, target: settings.targetLufs })
       );
     } finally {
       setBatchBusy(false);
@@ -132,7 +130,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Audio Routing, Auto-PTT, and Hardware Controllers"
+      aria-label={t('settings.title')}
     >
       <div
         className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl border overflow-hidden"
@@ -148,13 +146,13 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
         >
           <div className="flex items-center gap-2">
             <Radio className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <h2 className="text-sm font-semibold">Audio, Auto-PTT & Hardware Setup</h2>
+            <h2 className="text-sm font-semibold">{t('settings.title')}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-md hover:bg-[var(--bg-hover)]"
-            aria-label="Close settings"
+            aria-label={t('settings.close')}
           >
             <X className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
           </button>
@@ -162,7 +160,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
 
         {/* Segmented Tab Bar */}
         <div
-          className="px-5 py-2.5 border-b flex items-center gap-1"
+          className="px-5 py-2.5 border-b flex items-center gap-1 overflow-x-auto"
           style={{
             backgroundColor: 'var(--bg-canvas)',
             borderColor: 'var(--border-subtle)',
@@ -170,10 +168,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
         >
           {(
             [
-              { id: 'audio', label: 'Audio & LUFS' },
-              { id: 'hotkeys', label: 'Hotkeys & Auto-PTT' },
-              { id: 'hardware', label: 'MIDI & Stream Deck' },
-              { id: 'updates', label: 'Updates' },
+              { id: 'audio', label: t('settings.tab.audio') },
+              { id: 'hotkeys', label: t('settings.tab.hotkeys') },
+              { id: 'hardware', label: t('settings.tab.hardware') },
+              { id: 'updates', label: t('settings.tab.updates') },
             ] as const
           ).map((tab) => (
             <button
@@ -203,10 +201,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   <div>
                     <h3 className="text-xs font-semibold flex items-center gap-1.5">
                       <Volume2 className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                      Audio Output Device (Virtual Cable / Game Mic)
+                      {t('settings.audioHeading')}
                     </h3>
                     <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                      Route CuePad into VB-Cable Input for voice chat while optionally monitoring on your headset.
+                      {t('settings.audioDesc')}
                     </p>
                   </div>
                   <button
@@ -216,20 +214,20 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
                   >
                     <RefreshCw className="w-3 h-3" />
-                    Refresh
+                    {t('common.refresh')}
                   </button>
                 </div>
 
                 {!supportsRouting && (
                   <p className="text-xs" style={{ color: 'var(--accent-warn)' }}>
-                    Per-device output routing requires Chromium/Edge or the native CuePad desktop build.
+                    {t('settings.routingUnsupported')}
                   </p>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      Primary Output
+                      {t('settings.primaryOutput')}
                     </label>
                     <select
                       value={settings.outputDeviceId}
@@ -254,7 +252,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-medium flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                         <Headphones className="w-3 h-3" />
-                        Local Monitor Output
+                        {t('settings.localMonitor')}
                       </label>
                       <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
                         <input
@@ -264,7 +262,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                           disabled={!supportsRouting}
                           className="accent-[var(--accent-primary)]"
                         />
-                        <span>Enable</span>
+                        <span>{t('common.enable')}</span>
                       </label>
                     </div>
                     <select
@@ -295,17 +293,17 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                 <div>
                   <h3 className="text-xs font-semibold flex items-center gap-1.5">
                     <Gauge className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                    Perceptual Loudness Normalization (EBU R128 / LUFS)
+                    {t('settings.lufsHeading')}
                   </h3>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    Uses K-weighted gated loudness measurement so quiet voice clips and loud sound effects play at consistent perceived volume.
+                    {t('settings.lufsDesc')}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      Target Integrated Loudness
+                      {t('settings.targetLufs')}
                     </label>
                     <select
                       value={settings.targetLufs}
@@ -317,10 +315,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                         color: 'var(--text-primary)',
                       }}
                     >
-                      <option value={-12}>-12 LUFS (Punchy / Memes)</option>
-                      <option value={-14}>-14 LUFS (Discord / Streaming Default)</option>
-                      <option value={-16}>-16 LUFS (Voice / Podcast)</option>
-                      <option value={-18}>-18 LUFS (Subtle / Broadcast)</option>
+                      <option value={-12}>{t('settings.lufs12')}</option>
+                      <option value={-14}>{t('settings.lufs14')}</option>
+                      <option value={-16}>{t('settings.lufs16')}</option>
+                      <option value={-18}>{t('settings.lufs18')}</option>
                     </select>
                   </div>
 
@@ -335,8 +333,11 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     }}
                   >
                     {batchBusy
-                      ? 'Analyzing Library...'
-                      : `Auto-Level All (${soundCount}) to ${settings.targetLufs} LUFS`}
+                      ? t('settings.analyzing')
+                      : t('settings.autoLevelAll', {
+                          count: soundCount,
+                          target: settings.targetLufs,
+                        })}
                   </button>
                 </div>
 
@@ -358,10 +359,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   <div>
                     <h3 className="text-xs font-semibold flex items-center gap-1.5">
                       <Mic className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                      Auto-PTT (Push-to-Talk) Injection
+                      {t('settings.pttHeading')}
                     </h3>
                     <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                      Automatically holds your in-game or Discord Push-to-Talk key while any CuePad sound plays, then releases it after playback finishes.
+                      {t('settings.pttDesc')}
                     </p>
                   </div>
 
@@ -372,14 +373,14 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                       onChange={(e) => onUpdateSettings({ autoPttEnabled: e.target.checked })}
                       className="accent-[var(--accent-primary)] w-4 h-4"
                     />
-                    <span>Enabled</span>
+                    <span>{t('common.enabled')}</span>
                   </label>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                   <div>
                     <label className="block text-[11px] font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                      In-Game Push-to-Talk Key
+                      {t('settings.pttKey')}
                     </label>
                     <button
                       type="button"
@@ -403,7 +404,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     >
                       <span>
                         {recordingKeyFor === 'ptt'
-                          ? 'Press PTT key...'
+                          ? t('settings.pressPttKey')
                           : formatHotkeyDisplay(settings.pttKey)}
                       </span>
                       <Keyboard className="w-3.5 h-3.5 opacity-75" />
@@ -413,7 +414,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   <div>
                     <div className="flex items-center justify-between text-[11px] mb-1.5">
                       <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                        Release Tail Delay
+                        {t('settings.releaseTail')}
                       </span>
                       <span className="font-mono tabular-nums">
                         {settings.pttReleaseDelayMs} ms
@@ -442,10 +443,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                 <div>
                   <h3 className="text-xs font-semibold flex items-center gap-1.5">
                     <Keyboard className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                    Stop All Sounds Hotkey
+                    {t('settings.stopAllHeading')}
                   </h3>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    Immediately silences all active voices and releases Auto-PTT.
+                    {t('settings.stopAllDesc')}
                   </p>
                 </div>
                 <button
@@ -462,7 +463,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   }}
                 >
                   {recordingKeyFor === 'stop'
-                    ? 'Press key...'
+                    ? t('common.pressKey')
                     : formatHotkeyDisplay(settings.stopAllHotkey)}
                 </button>
               </section>
@@ -474,16 +475,16 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                 <div>
                   <h3 className="text-xs font-semibold flex items-center gap-1.5">
                     <Terminal className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                    In-Game System-Wide Bridge
+                    {t('settings.bridgeHeading')}
                   </h3>
                   <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-                    Runtime:{' '}
+                    {t('settings.runtimeLabel')}{' '}
                     <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
                       {modeLabel}
                     </span>{' '}
                     ·{' '}
                     <span className="font-mono tabular-nums">
-                      {bridgeStatus.registeredCount} bindings synced
+                      {t('settings.bindingsSynced', { count: bridgeStatus.registeredCount })}
                     </span>
                   </p>
                 </div>
@@ -503,11 +504,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     }}
                   >
                     <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      OS-level global hotkeys and native Auto-PTT keystrokes require either the included{' '}
-                      <span className="font-mono" style={{ color: 'var(--text-primary)' }}>
-                        src-tauri
-                      </span>{' '}
-                      desktop binary or a local Companion daemon:
+                      {t('settings.bridgeInfo')}
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -533,7 +530,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                             color: 'var(--accent-danger)',
                           }}
                         >
-                          Disconnect
+                          {t('common.disconnect')}
                         </button>
                       ) : (
                         <button
@@ -548,13 +545,14 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                             color: 'var(--accent-primary-fg)',
                           }}
                         >
-                          Connect Companion
+                          {t('settings.connectCompanion')}
                         </button>
                       )}
                     </div>
 
                     <div className="text-[11px] font-mono pt-1" style={{ color: 'var(--text-muted)' }}>
-                      Desktop build: <span style={{ color: 'var(--text-secondary)' }}>npx tauri build</span>
+                      {t('settings.desktopBuild')}{' '}
+                      <span style={{ color: 'var(--text-secondary)' }}>npx tauri build</span>
                     </div>
                   </div>
                 )}
@@ -570,10 +568,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   <div>
                     <h3 className="text-xs font-semibold flex items-center gap-1.5">
                       <Usb className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                      MIDI Controllers (Launchpad, Akai MPD, Keyboards)
+                      {t('settings.midiHeading')}
                     </h3>
                     <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                      Trigger pads via MIDI Note-On/Off (including Hold-to-Play) with optional LED feedback back to controller pads.
+                      {t('settings.midiDesc')}
                     </p>
                   </div>
 
@@ -591,7 +589,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                         : 'var(--accent-primary-fg)',
                     }}
                   >
-                    {hardwareStatus.midiEnabled ? 'Rescan MIDI' : 'Enable WebMIDI'}
+                    {hardwareStatus.midiEnabled ? t('settings.rescanMidi') : t('settings.enableMidi')}
                   </button>
                 </div>
 
@@ -603,19 +601,19 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   }}
                 >
                   <div className="flex items-center justify-between">
-                    <span style={{ color: 'var(--text-secondary)' }}>Detected Inputs</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{t('settings.detectedInputs')}</span>
                     <span className="font-mono tabular-nums">
                       {hardwareStatus.midiInputs.length > 0
                         ? hardwareStatus.midiInputs.join(', ')
                         : hardwareStatus.midiEnabled
-                        ? 'None connected'
-                        : 'Not enabled'}
+                        ? t('settings.noneConnected')
+                        : t('settings.notEnabled')}
                     </span>
                   </div>
 
                   <label className="flex items-center justify-between pt-1 cursor-pointer">
                     <span style={{ color: 'var(--text-secondary)' }}>
-                      Send LED state feedback to MIDI outputs
+                      {t('settings.midiLed')}
                     </span>
                     <input
                       type="checkbox"
@@ -635,10 +633,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                   <div>
                     <h3 className="text-xs font-semibold flex items-center gap-1.5">
                       <Usb className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                      Elgato Stream Deck (Direct WebHID)
+                      {t('settings.streamDeckHeading')}
                     </h3>
                     <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                      Directly reads button press & release reports from Stream Deck Mini, Original, MK.2, XL, Plus, and Pedal without extra plugins.
+                      {t('settings.streamDeckDesc')}
                     </p>
                   </div>
 
@@ -652,7 +650,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                         color: 'var(--accent-danger)',
                       }}
                     >
-                      Disconnect
+                      {t('common.disconnect')}
                     </button>
                   ) : (
                     <button
@@ -665,7 +663,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                         color: 'var(--accent-primary-fg)',
                       }}
                     >
-                      Connect Stream Deck
+                      {t('settings.connectStreamDeck')}
                     </button>
                   )}
                 </div>
@@ -677,19 +675,19 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  <span style={{ color: 'var(--text-secondary)' }}>Device Status</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{t('settings.deviceStatus')}</span>
                   <span className="font-mono">
                     {hardwareStatus.streamDeckConnected
                       ? hardwareStatus.streamDeckName
                       : hardwareStatus.hidSupported
-                      ? 'Not connected'
-                      : 'WebHID unavailable in this browser'}
+                      ? t('settings.notConnected')
+                      : t('settings.webHidUnavailable')}
                   </span>
                 </div>
 
                 {hardwareStatus.lastEventLabel && (
                   <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    Last hardware input received:{' '}
+                    {t('settings.lastHardwareInput')}{' '}
                     <span className="font-mono" style={{ color: 'var(--text-primary)' }}>
                       {hardwareStatus.lastEventLabel}
                     </span>
@@ -711,10 +709,10 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                 <div>
                   <h3 className="text-xs font-semibold flex items-center gap-1.5">
                     <Download className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                    Desktop Auto-Updater (GitHub Releases)
+                    {t('settings.updatesHeading')}
                   </h3>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    Verifies cryptographic signatures against <span className="font-mono">latest.json</span> from GitHub Releases and installs desktop updates in place.
+                    {t('settings.updatesDesc')}
                   </p>
                 </div>
 
@@ -734,7 +732,9 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     <RefreshCw
                       className={`w-3 h-3 ${updaterState.status === 'checking' ? 'animate-spin' : ''}`}
                     />
-                    {updaterState.status === 'checking' ? 'Checking...' : 'Check for Updates'}
+                    {updaterState.status === 'checking'
+                      ? t('settings.checking')
+                      : t('settings.checkUpdates')}
                   </button>
                 )}
               </div>
@@ -747,19 +747,21 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                 }}
               >
                 <div className="flex items-center justify-between">
-                  <span style={{ color: 'var(--text-secondary)' }}>Installed Version</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{t('settings.installedVersion')}</span>
                   <span className="font-mono tabular-nums font-medium">
                     v{updaterState.currentVersion}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span style={{ color: 'var(--text-secondary)' }}>Runtime</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{t('settings.runtime')}</span>
                   <span className="font-mono">
-                    {updaterState.isDesktop ? 'Native Desktop (Tauri v2)' : 'Web Preview / Browser'}
+                    {updaterState.isDesktop
+                      ? t('settings.runtimeDesktop')
+                      : t('settings.runtimeWeb')}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span style={{ color: 'var(--text-secondary)' }}>Update Status</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{t('settings.updateStatus')}</span>
                   <span
                     className="font-mono"
                     style={{
@@ -774,20 +776,24 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     }}
                   >
                     {updaterState.status === 'available' && updaterState.availableUpdate
-                      ? `Update v${updaterState.availableUpdate.version} available`
+                      ? t('settings.statusAvailable', {
+                          version: updaterState.availableUpdate.version,
+                        })
                       : updaterState.status === 'downloading'
                       ? updaterState.progressPercent !== null
-                        ? `Downloading ${updaterState.progressPercent}%`
-                        : 'Downloading...'
+                        ? t('settings.statusDownloadingPct', {
+                            percent: updaterState.progressPercent,
+                          })
+                        : t('settings.statusDownloading')
                       : updaterState.status === 'up-to-date'
-                      ? 'Up to date'
+                      ? t('settings.statusUpToDate')
                       : updaterState.status === 'checking'
-                      ? 'Checking GitHub Releases...'
+                      ? t('settings.statusChecking')
                       : updaterState.status === 'web-only'
-                      ? 'Active in desktop builds'
+                      ? t('settings.statusWebOnly')
                       : updaterState.status === 'error'
-                      ? 'Check failed'
-                      : 'Ready'}
+                      ? t('settings.statusError')
+                      : t('common.ready')}
                   </span>
                 </div>
               </div>
@@ -807,7 +813,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     />
                   </div>
                   <p className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                    Downloading and verifying signed package...
+                    {t('settings.downloadingPkg')}
                   </p>
                 </div>
               )}
@@ -834,7 +840,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                       }}
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Download & Restart
+                      {t('settings.downloadRestart')}
                     </button>
                   </div>
                   {updaterState.availableUpdate.notes && (
@@ -863,14 +869,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  <p>
-                    Signed automatic updates and GitHub Actions cross-platform auto-builds are configured in{' '}
-                    <span className="font-mono" style={{ color: 'var(--text-primary)' }}>
-                      .github/workflows/release.yml
-                    </span>
-                    . Push a tag such as <span className="font-mono">v0.2.0</span> to build Windows, macOS, and Linux installers and publish{' '}
-                    <span className="font-mono">latest.json</span> automatically.
-                  </p>
+                  <p>{t('settings.webUpdatesNote')}</p>
                 </div>
               )}
             </section>
@@ -890,7 +889,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
               color: 'var(--accent-primary-fg)',
             }}
           >
-            Done
+            {t('common.done')}
           </button>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { Play, Repeat, Scissors, Square, Star, Volume2 } from 'lucide-react';
 import type { SoundItem } from '../types/soundpad';
 import { formatDuration, formatHotkeyDisplay, getEffectiveDuration } from '../utils/audioMath';
 import { MiniWaveform } from './MiniWaveform';
+import { useI18n } from '../i18n/I18nContext';
 
 interface SoundPadCardProps {
   sound: SoundItem;
@@ -36,6 +37,7 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
     onTagClick,
     onDragStartSound,
   }) => {
+    const { t } = useI18n();
     const isPlaying = playProgress !== null;
     const effectiveDur = getEffectiveDuration(sound);
     const hasFade = sound.fadeIn > 0 || sound.fadeOut > 0;
@@ -78,7 +80,7 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
             type="button"
             {...triggerButtonProps}
             className="flex-1 min-w-0 text-left focus-visible:outline-none"
-            title={isHoldMode ? `Hold to play ${sound.name}` : `Play ${sound.name}`}
+            title={isHoldMode ? t('pad.holdToPlay') : t('pad.play')}
           >
             <h3 className="text-sm font-semibold leading-snug truncate group-hover:text-[var(--accent-primary)] transition-colors">
               {sound.name}
@@ -94,14 +96,14 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="shrink-0" style={{ color: 'var(--accent-primary)' }}>
-                    Hold
+                    {t('pad.hold')}
                   </span>
                 </>
               )}
               {isToggleMode && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="shrink-0">Toggle</span>
+                  <span className="shrink-0">{t('pad.toggle')}</span>
                 </>
               )}
               {hasFade && !isHoldMode && (
@@ -143,13 +145,13 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                 ? 'var(--text-primary)'
                 : 'var(--text-muted)',
             }}
-            title="Click to assign or change hotkey"
+            title={t('pad.assignHotkey')}
           >
             {isRecordingHotkey
-              ? 'Press key...'
+              ? t('common.pressKey')
               : sound.hotkey
               ? formatHotkeyDisplay(sound.hotkey)
-              : '+ Key'}
+              : t('common.addKey')}
           </button>
         </div>
 
@@ -213,8 +215,8 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                   backgroundColor: 'var(--accent-playing-soft)',
                   color: 'var(--accent-playing)',
                 }}
-                aria-label={`Stop ${sound.name}`}
-                title="Stop"
+                aria-label={`${t('pad.stop')} ${sound.name}`}
+                title={t('pad.stop')}
               >
                 <Square className="w-3 h-3 fill-current" />
               </button>
@@ -231,8 +233,8 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                   backgroundColor: isPlaying ? 'var(--accent-playing-soft)' : 'transparent',
                   color: isPlaying ? 'var(--accent-playing)' : 'var(--text-primary)',
                 }}
-                aria-label={isHoldMode ? `Hold to play ${sound.name}` : `Play ${sound.name}`}
-                title={isHoldMode ? 'Hold to play' : 'Play'}
+                aria-label={isHoldMode ? t('pad.holdToPlay') : t('pad.play')}
+                title={isHoldMode ? t('pad.holdToPlay') : t('pad.play')}
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
               </button>
@@ -250,7 +252,7 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
               value={sound.volume}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => onVolumeChange(sound.id, parseFloat(e.target.value))}
-              aria-label={`Volume for ${sound.name}`}
+              aria-label={`${t('list.colVolume')}: ${sound.name}`}
               className="studio-slider flex-1 min-w-0"
             />
             <span
@@ -272,8 +274,8 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
               style={{
                 color: sound.favorite ? 'var(--accent-warn)' : 'var(--text-muted)',
               }}
-              aria-label={sound.favorite ? 'Remove from favorites' : 'Add to favorites'}
-              title={sound.favorite ? 'Favorited' : 'Favorite'}
+              aria-label={sound.favorite ? t('pad.favorited') : t('pad.favorite')}
+              title={sound.favorite ? t('pad.favorited') : t('pad.favorite')}
             >
               <Star className={`w-3.5 h-3.5 ${sound.favorite ? 'fill-current' : ''}`} />
             </button>
@@ -286,8 +288,8 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
               }}
               className="w-7 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-secondary)' }}
-              aria-label={`Edit and trim ${sound.name}`}
-              title="Trim, fades, LUFS & bindings"
+              aria-label={`${t('list.colEdit')}: ${sound.name}`}
+              title={t('pad.editTooltip')}
             >
               <Scissors className="w-3.5 h-3.5" />
             </button>

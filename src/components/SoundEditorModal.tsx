@@ -36,6 +36,7 @@ import {
   hardwareBindingsEqual,
   hardwareInputService,
 } from '../services/hardwareInputService';
+import { useI18n } from '../i18n/I18nContext';
 
 interface SoundEditorModalProps {
   sound: SoundItem;
@@ -62,6 +63,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
   onDelete,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [name, setName] = useState(sound.name);
   const [categoryId, setCategoryId] = useState(sound.categoryId);
   const [hotkey, setHotkey] = useState(sound.hotkey);
@@ -202,7 +204,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
     hardwareInputService.startLearn((binding) => {
       setHardwareBinding(binding);
       setLearningHardware(false);
-      setStatusNotice(`Bound hardware control: ${binding.label}`);
+      setStatusNotice(t('editor.hardwareBound', { label: binding.label }));
     });
   };
 
@@ -444,7 +446,10 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
     const clampedVol = Number(clamp(gain, 0.1, 2.0).toFixed(2));
     setVolume(clampedVol);
     setStatusNotice(
-      `Adjusted gain to ${Math.round(clampedVol * 100)}% to match ${targetLufs} LUFS target.`
+      t('editor.autoLevelNotice', {
+        percent: Math.round(clampedVol * 100),
+        target: targetLufs,
+      })
     );
   };
 
@@ -463,7 +468,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
         fadeOut,
       });
       if (!rendered) {
-        setStatusNotice('Audio file could not be decoded for cropping.');
+        setStatusNotice(t('editor.cropDecodeErr'));
         return;
       }
 
@@ -505,13 +510,13 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       onSave(updated);
       setStatusNotice(
         normalizeMode === 'lufs'
-          ? `Cropped and normalized to ${rendered.lufs.toFixed(1)} LUFS (true-peak limited).`
+          ? t('editor.cropLufsDone', { lufs: rendered.lufs.toFixed(1) })
           : normalizeMode === 'peak'
-          ? 'Clip cropped and peak-normalized to WAV.'
-          : 'Clip permanently cropped to WAV.'
+          ? t('editor.cropPeakDone')
+          : t('editor.cropPlainDone')
       );
     } catch {
-      setStatusNotice('Failed to process audio crop.');
+      setStatusNotice(t('editor.cropFail'));
     } finally {
       setIsCropping(false);
     }
@@ -573,7 +578,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Edit sound and audio trimmer"
+      aria-label={t('editor.title')}
     >
       <div
         className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-xl border overflow-hidden"
@@ -589,7 +594,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Scissors className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
-            <h2 className="text-sm font-semibold truncate">Sound Editor & Audio Trimmer</h2>
+            <h2 className="text-sm font-semibold truncate">{t('editor.title')}</h2>
           </div>
           <button
             type="button"
@@ -599,7 +604,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               onClose();
             }}
             className="p-1.5 rounded-md transition-colors hover:bg-[var(--bg-hover)]"
-            aria-label="Close editor"
+            aria-label={t('editor.close')}
           >
             <X className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
           </button>
@@ -611,7 +616,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
             <div className="md:col-span-7">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Sound Title
+                {t('editor.soundTitle')}
               </label>
               <input
                 type="text"
@@ -628,7 +633,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
 
             <div className="md:col-span-5">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Category
+                {t('editor.category')}
               </label>
               <select
                 value={categoryId}
@@ -653,7 +658,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
             <div className="md:col-span-4">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Keyboard Hotkey
+                {t('editor.keyboardHotkey')}
               </label>
               <div className="flex items-center gap-1.5">
                 <button
@@ -671,7 +676,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                   }}
                 >
                   <span className="truncate">
-                    {recordingHotkey ? 'Press key...' : formatHotkeyDisplay(hotkey)}
+                    {recordingHotkey ? t('common.pressKey') : formatHotkeyDisplay(hotkey)}
                   </span>
                   <Keyboard className="w-3.5 h-3.5 shrink-0 opacity-75" />
                 </button>
@@ -681,7 +686,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                     onClick={() => setHotkey('')}
                     className="h-9 px-2 rounded-lg border text-xs hover:bg-[var(--bg-hover)]"
                     style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                    title="Clear hotkey"
+                    title={t('editor.clearHotkey')}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -690,14 +695,14 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               {hotkeyConflict && (
                 <p className="mt-1 flex items-center gap-1 text-[11px]" style={{ color: 'var(--accent-warn)' }}>
                   <AlertTriangle className="w-3 h-3 shrink-0" />
-                  <span className="truncate">Used by &ldquo;{hotkeyConflict.name}&rdquo;</span>
+                  <span className="truncate">{t('editor.usedBy', { name: hotkeyConflict.name })}</span>
                 </p>
               )}
             </div>
 
             <div className="md:col-span-4">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                MIDI / Stream Deck Pad
+                {t('editor.hardwarePad')}
               </label>
               <div className="flex items-center gap-1.5">
                 <button
@@ -712,10 +717,10 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                 >
                   <span className="truncate">
                     {learningHardware
-                      ? 'Press MIDI / Deck...'
+                      ? t('editor.pressHardware')
                       : hardwareBinding
                       ? hardwareBinding.label
-                      : 'Learn MIDI / Deck'}
+                      : t('editor.learnHardware')}
                   </span>
                   <Usb className="w-3.5 h-3.5 shrink-0 opacity-75" />
                 </button>
@@ -725,7 +730,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                     onClick={() => setHardwareBinding(null)}
                     className="h-9 px-2 rounded-lg border text-xs hover:bg-[var(--bg-hover)]"
                     style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                    title="Clear hardware binding"
+                    title={t('editor.clearHardware')}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -734,14 +739,14 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               {hardwareConflict && (
                 <p className="mt-1 flex items-center gap-1 text-[11px]" style={{ color: 'var(--accent-warn)' }}>
                   <AlertTriangle className="w-3 h-3 shrink-0" />
-                  <span className="truncate">Used by &ldquo;{hardwareConflict.name}&rdquo;</span>
+                  <span className="truncate">{t('editor.usedBy', { name: hardwareConflict.name })}</span>
                 </p>
               )}
             </div>
 
             <div className="md:col-span-4">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Trigger Behavior
+                {t('editor.triggerBehavior')}
               </label>
               <div
                 className="h-9 p-0.5 rounded-lg border grid grid-cols-3 gap-0.5"
@@ -752,16 +757,16 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               >
                 {(
                   [
-                    { id: 'trigger', label: 'One-Shot' },
-                    { id: 'hold', label: 'Hold' },
-                    { id: 'toggle', label: 'Toggle' },
+                    { id: 'trigger', label: t('pad.oneShot') },
+                    { id: 'hold', label: t('pad.hold') },
+                    { id: 'toggle', label: t('pad.toggle') },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setTriggerMode(opt.id)}
-                    className="rounded-md text-xs font-medium transition-colors whitespace-nowrap"
+                    className="rounded-md text-xs font-medium transition-colors whitespace-nowrap px-1 truncate"
                     style={{
                       backgroundColor:
                         triggerMode === opt.id ? 'var(--bg-elevated)' : 'transparent',
@@ -775,7 +780,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               </div>
               {triggerMode === 'hold' && (
                 <p className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  Plays while held; fades out on release.
+                  {t('editor.holdHint')}
                 </p>
               )}
             </div>
@@ -786,7 +791,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
                 <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                  Waveform Trimmer
+                  {t('editor.waveformTrimmer')}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums">
@@ -809,7 +814,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                   style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
                 >
                   <RotateCcw className="w-3 h-3" />
-                  Reset Trim
+                  {t('editor.resetTrim')}
                 </button>
 
                 <button
@@ -826,7 +831,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                   ) : (
                     <Play className="w-3 h-3 fill-current" />
                   )}
-                  {isPlaying ? 'Stop Preview' : 'Preview Selection'}
+                  {isPlaying ? t('editor.stopPreview') : t('editor.previewSelection')}
                 </button>
               </div>
             </div>
@@ -855,15 +860,15 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             >
               <div className="flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
                 <Gauge className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
-                <span>Integrated Loudness:</span>
+                <span>{t('editor.integratedLoudness')}</span>
                 <span className="font-mono tabular-nums font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  {loudness ? `${loudness.integratedLufs.toFixed(1)} LUFS` : 'Measuring...'}
+                  {loudness ? `${loudness.integratedLufs.toFixed(1)} LUFS` : t('editor.measuring')}
                 </span>
                 {loudness && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      Peak {loudness.peakDbfs.toFixed(1)} dBFS
+                      {t('editor.peak', { val: loudness.peakDbfs.toFixed(1) })}
                     </span>
                   </>
                 )}
@@ -879,7 +884,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                   color: 'var(--text-primary)',
                 }}
               >
-                Auto-Level to {targetLufs} LUFS
+                {t('editor.autoLevel', { target: targetLufs })}
               </button>
             </div>
 
@@ -887,7 +892,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex items-center gap-3 text-xs">
                 <label className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-                  <span>In (s)</span>
+                  <span>{t('editor.inSec')}</span>
                   <input
                     type="number"
                     step="0.05"
@@ -910,7 +915,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                 </label>
 
                 <label className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-                  <span>Out (s)</span>
+                  <span>{t('editor.outSec')}</span>
                   <input
                     type="number"
                     step="0.05"
@@ -937,7 +942,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                 <select
                   value={normalizeMode}
                   onChange={(e) => setNormalizeMode(e.target.value as NormalizeMode)}
-                  aria-label="Normalization mode"
+                  aria-label={t('editor.normModeAria')}
                   className="h-7 px-2 rounded-md border text-xs outline-none"
                   style={{
                     backgroundColor: 'var(--bg-canvas)',
@@ -945,9 +950,9 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                     color: 'var(--text-primary)',
                   }}
                 >
-                  <option value="lufs">Normalize: {targetLufs} LUFS</option>
-                  <option value="peak">Normalize: Peak (-0.3 dB)</option>
-                  <option value="none">No normalization</option>
+                  <option value="lufs">{t('editor.normLufs', { target: targetLufs })}</option>
+                  <option value="peak">{t('editor.normPeak')}</option>
+                  <option value="none">{t('editor.normNone')}</option>
                 </select>
 
                 <label
@@ -960,7 +965,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                     onChange={(e) => setBakeFadesOnCrop(e.target.checked)}
                     className="accent-[var(--accent-primary)]"
                   />
-                  Bake fades
+                  {t('editor.bakeFades')}
                 </label>
 
                 <button
@@ -973,7 +978,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                     color: 'var(--text-primary)',
                   }}
                 >
-                  {isCropping ? 'Processing...' : 'Crop & Bake WAV'}
+                  {isCropping ? t('editor.processing') : t('editor.cropBakeWav')}
                 </button>
               </div>
             </div>
@@ -995,7 +1000,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-secondary)' }}>
                   <Volume2 className="w-3.5 h-3.5" />
-                  Individual Volume
+                  {t('editor.individualVolume')}
                 </span>
                 <span className="font-mono tabular-nums font-medium">
                   {Math.round(volume * 100)}%
@@ -1016,7 +1021,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--text-secondary)' }}>
                   <Sliders className="w-3.5 h-3.5" />
-                  Speed / Pitch
+                  {t('editor.speedPitch')}
                 </span>
                 <span className="font-mono tabular-nums font-medium">
                   {playbackRate.toFixed(2)}x
@@ -1036,7 +1041,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Fade-In Effect
+                  {t('editor.fadeIn')}
                 </span>
                 <span className="font-mono tabular-nums font-medium">{fadeIn.toFixed(2)}s</span>
               </div>
@@ -1054,7 +1059,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             <div>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  Fade-Out / Release Effect
+                  {t('editor.fadeOut')}
                 </span>
                 <span className="font-mono tabular-nums font-medium">{fadeOut.toFixed(2)}s</span>
               </div>
@@ -1078,13 +1083,13 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             <div className="flex-1 space-y-2">
               <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                 <Tag className="w-3.5 h-3.5" />
-                Tags (press Enter to add)
+                {t('editor.tagsLabel')}
               </label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={tagInput}
-                  placeholder="meme, clutch, intro..."
+                  placeholder={t('editor.tagsPlaceholder')}
                   onChange={(e) => setTagInput(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ',') {
@@ -1105,7 +1110,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                   className="h-8 px-3 rounded-lg border text-xs font-medium hover:bg-[var(--bg-hover)] whitespace-nowrap"
                   style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
                 >
-                  Add Tag
+                  {t('editor.addTag')}
                 </button>
               </div>
 
@@ -1122,7 +1127,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                         borderColor: 'var(--border-subtle)',
                         color: 'var(--text-secondary)',
                       }}
-                      title={`Remove tag ${tag}`}
+                      title={t('editor.removeTag', { tag })}
                     >
                       <span>{tag}</span>
                       <X className="w-3 h-3" />
@@ -1133,23 +1138,23 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
 
               {suggestedTags.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  <span>Quick add:</span>
-                  {suggestedTags.map((t) => (
+                  <span>{t('editor.quickAdd')}</span>
+                  {suggestedTags.map((tTag) => (
                     <button
-                      key={t}
+                      key={tTag}
                       type="button"
-                      onClick={() => handleAddTag(t)}
+                      onClick={() => handleAddTag(tTag)}
                       className="hover:underline"
                       style={{ color: 'var(--text-secondary)' }}
                     >
-                      +{t}
+                      +{tTag}
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="sm:w-44 shrink-0 pt-5">
+            <div className="sm:w-48 shrink-0 pt-5">
               <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1157,7 +1162,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                   onChange={(e) => setLoop(e.target.checked)}
                   className="accent-[var(--accent-primary)] w-3.5 h-3.5"
                 />
-                <span>Loop playback until stopped</span>
+                <span>{t('editor.loopPlayback')}</span>
               </label>
             </div>
           </div>
@@ -1180,7 +1185,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             style={{ color: 'var(--accent-danger)' }}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            Delete Sound
+            {t('editor.deleteSound')}
           </button>
 
           <div className="flex items-center gap-2.5">
@@ -1194,7 +1199,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
               className="h-9 px-4 rounded-lg border text-xs font-medium transition-colors hover:bg-[var(--bg-hover)] whitespace-nowrap"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -1205,7 +1210,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                 color: 'var(--accent-primary-fg)',
               }}
             >
-              Save Changes
+              {t('common.saveChanges')}
             </button>
           </div>
         </div>

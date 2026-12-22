@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
+  language: 'en',
   viewMode: 'grid',
   masterVolume: 1.0,
   muted: false,

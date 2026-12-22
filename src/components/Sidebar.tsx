@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import type { Category, SoundItem } from '../types/soundpad';
+import { toggleMaximizeWindow } from '../services/windowControlService';
+import { useI18n } from '../i18n/I18nContext';
 
 interface SidebarProps {
   categories: Category[];
@@ -55,6 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   availableUpdateVersion,
   onOpenUpdates,
 }) => {
+  const { t } = useI18n();
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -89,8 +92,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Brand Lockup */}
+      {/* Brand Lockup (Draggable Tauri titlebar region) */}
       <div
+        data-tauri-drag-region
+        onDoubleClick={() => void toggleMaximizeWindow()}
         className="h-14 px-4 flex items-center gap-2.5 border-b shrink-0"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
@@ -100,12 +105,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             alt="CuePad logo"
             referrerPolicy="no-referrer"
             onError={() => setLogoFailed(true)}
-            className="w-7 h-7 rounded-md object-cover shrink-0 border"
+            className="w-7 h-7 rounded-md object-cover shrink-0 border pointer-events-none"
             style={{ borderColor: 'var(--border-subtle)' }}
           />
         ) : (
           <div
-            className="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center font-mono text-xs font-bold"
+            className="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center font-mono text-xs font-bold pointer-events-none"
             style={{
               backgroundColor: 'var(--accent-primary)',
               color: 'var(--accent-primary-fg)',
@@ -115,13 +120,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             CP
           </div>
         )}
-        <span className="text-base font-bold tracking-tight whitespace-nowrap">CuePad</span>
+        <span className="text-base font-bold tracking-tight whitespace-nowrap pointer-events-none">
+          CuePad
+        </span>
       </div>
 
       {/* Scrollable Navigation: Library, Categories, Tags */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
         {/* Library Section */}
-        <nav aria-label="Library views" className="space-y-0.5">
+        <nav aria-label={t('sidebar.libraryViews')} className="space-y-0.5">
           <button
             type="button"
             onClick={() => onSelectCategory('all')}
@@ -133,7 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <span className="flex items-center gap-2 truncate">
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">All Sounds</span>
+              <span className="truncate">{t('header.allSounds')}</span>
             </span>
             <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {sounds.length}
@@ -153,7 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <span className="flex items-center gap-2 truncate">
               <Star className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Favorites</span>
+              <span className="truncate">{t('header.favorites')}</span>
             </span>
             <span className="font-mono text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {favoriteCount}
@@ -162,18 +169,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         {/* Custom Categories */}
-        <section aria-label="Categories" className="space-y-1.5">
+        <section aria-label={t('sidebar.categories')} className="space-y-1.5">
           <div className="px-2.5 flex items-center justify-between">
             <span className="text-[11px] font-semibold" style={{ color: 'var(--text-muted)' }}>
-              Categories
+              {t('sidebar.categories')}
             </span>
             <button
               type="button"
               onClick={() => setAddingCategory(true)}
               className="w-6 h-6 rounded flex items-center justify-center transition-colors hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-secondary)' }}
-              aria-label="New category"
-              title="Add category"
+              aria-label={t('sidebar.newCategory')}
+              title={t('sidebar.addCategory')}
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -184,7 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <input
                 type="text"
                 autoFocus
-                placeholder="Category name"
+                placeholder={t('sidebar.categoryPlaceholder')}
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
                 onKeyDown={(e) => {
@@ -206,7 +213,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={submitNewCategory}
                 className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--accent-playing)' }}
-                aria-label="Confirm category"
+                aria-label={t('sidebar.confirmCategory')}
               >
                 <Check className="w-3.5 h-3.5" />
               </button>
@@ -243,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClick={submitRename}
                       className="w-6 h-6 rounded flex items-center justify-center"
                       style={{ color: 'var(--accent-playing)' }}
-                      aria-label="Save rename"
+                      aria-label={t('sidebar.saveRename')}
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -252,7 +259,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onClick={() => setEditingCategoryId(null)}
                       className="w-6 h-6 rounded flex items-center justify-center"
                       style={{ color: 'var(--text-muted)' }}
-                      aria-label="Cancel rename"
+                      aria-label={t('sidebar.cancelRename')}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -320,8 +327,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }}
                       className="w-6 h-6 rounded flex items-center justify-center hover:bg-[var(--bg-hover)]"
                       style={{ color: 'var(--text-muted)' }}
-                      title="Rename category"
-                      aria-label={`Rename ${cat.name}`}
+                      title={t('sidebar.renameCategory')}
+                      aria-label={`${t('sidebar.renameCategory')} ${cat.name}`}
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -331,8 +338,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClick={() => onDeleteCategory(cat.id)}
                         className="w-6 h-6 rounded flex items-center justify-center hover:bg-[var(--accent-danger-soft)]"
                         style={{ color: 'var(--accent-danger)' }}
-                        title="Delete category"
-                        aria-label={`Delete ${cat.name}`}
+                        title={t('sidebar.deleteCategory')}
+                        aria-label={`${t('sidebar.deleteCategory')} ${cat.name}`}
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -346,11 +353,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Tag Filters */}
         {tagSummary.length > 0 && (
-          <section aria-label="Filter by tags" className="space-y-1.5">
+          <section aria-label={t('sidebar.filterByTags')} className="space-y-1.5">
             <div className="px-2.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
                 <Tag className="w-3 h-3" />
-                Tags
+                {t('sidebar.tags')}
               </span>
               {selectedTags.length > 0 && (
                 <button
@@ -359,7 +366,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="text-[11px] hover:underline"
                   style={{ color: 'var(--accent-primary)' }}
                 >
-                  Clear
+                  {t('common.clear')}
                 </button>
               )}
             </div>
@@ -400,7 +407,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           style={{ color: 'var(--text-secondary)' }}
         >
           <Mic className="w-3.5 h-3.5 shrink-0" />
-          <span>Record Voice Clip</span>
+          <span className="truncate">{t('sidebar.recordVoiceClip')}</span>
         </button>
 
         <button
@@ -410,7 +417,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           style={{ color: 'var(--text-secondary)' }}
         >
           <Package className="w-3.5 h-3.5 shrink-0" />
-          <span>Import / Export Packs</span>
+          <span className="truncate">{t('sidebar.importExportPacks')}</span>
         </button>
 
         <button
@@ -420,7 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           style={{ color: 'var(--text-secondary)' }}
         >
           <Radio className="w-3.5 h-3.5 shrink-0" />
-          <span>Global Hotkeys & Audio</span>
+          <span className="truncate">{t('sidebar.globalHotkeysAudio')}</span>
         </button>
 
         {availableUpdateVersion && onOpenUpdates && (
@@ -434,7 +441,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Update v{availableUpdateVersion}</span>
+            <span className="truncate">
+              {t('sidebar.updateAvailable', { version: availableUpdateVersion })}
+            </span>
           </button>
         )}
       </div>

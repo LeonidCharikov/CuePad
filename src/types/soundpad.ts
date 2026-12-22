@@ -1,5 +1,7 @@
 export type ThemeMode = 'dark' | 'light' | 'oled';
 
+export type Language = 'en' | 'ru';
+
 export type ViewMode = 'grid' | 'list';
 
 export type GlobalPlaybackMode = 'overlap' | 'single';
@@ -78,6 +80,7 @@ export interface SoundItem {
 
 export interface AppSettings {
   theme: ThemeMode;
+  language: Language;
   viewMode: ViewMode;
   masterVolume: number;
   muted: boolean;

@@ -104,7 +104,7 @@ npx tauri icon public/cuepad-icon.png
 # Launch native desktop app in development mode
 npx tauri dev
 
-# Build standalone Windows (.msi / .exe), macOS (.dmg), or Linux (.AppImage / .deb) installer
+# Build standalone Windows (.exe), macOS Universal (.dmg), or Linux (.AppImage) installer
 npx tauri build
 ```
 
@@ -114,7 +114,7 @@ When running inside Tauri, CuePad automatically detects `window.__TAURI_INTERNAL
 
 ## Automated GitHub Builds & Signed Auto-Updates
 
-CuePad includes a single GitHub Actions workflow (**`.github/workflows/release.yml`**) that runs TypeScript checks (`tsc --noEmit`), generates native app icons from `public/cuepad-icon.png`, builds signed desktop installers for **Windows (`.msi`, `.exe`)**, **macOS (Apple Silicon & Intel `.dmg`, `.app.tar.gz`)**, and **Linux (`.AppImage`, `.deb`)**, and publishes a signed `latest.json` updater manifest to GitHub Releases.
+CuePad includes a single GitHub Actions workflow (**`.github/workflows/release.yml`**) that runs TypeScript checks (`tsc --noEmit`), generates native app icons from `public/cuepad-icon.png`, builds signed desktop installers for **Windows (`.exe`)**, **macOS (Universal `.dmg`)**, and **Linux (`.AppImage`)**, and publishes a signed `latest.json` updater manifest to GitHub Releases.
 
 ### One-Time Signing Setup (for Auto-Updates)
 
