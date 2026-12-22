@@ -52,6 +52,7 @@ interface SoundEditorModalProps {
   allTags: string[];
   activeVoices: ActiveVoiceProgress[];
   targetLufs: number;
+  autoNormalizeLoudness: boolean;
   onSave: (updated: SoundItem) => void;
   onDelete: (soundId: string) => void;
   onClose: () => void;
@@ -66,6 +67,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
   allTags,
   activeVoices,
   targetLufs,
+  autoNormalizeLoudness,
   onSave,
   onDelete,
   onClose,
@@ -497,8 +499,9 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
 
   const handleAutoLevelLufs = () => {
     if (!loudness) return;
-    const gain = computeLufsGainMultiplier(loudness.integratedLufs, targetLufs);
-    const clampedVol = Number(clamp(gain, 0.1, 2.0).toFixed(2));
+    const clampedVol = autoNormalizeLoudness
+      ? 1.0
+      : Number(clamp(computeLufsGainMultiplier(loudness.integratedLufs, targetLufs), 0.1, 2.0).toFixed(2));
     setVolume(clampedVol);
     setStatusNotice(
       t('editor.autoLevelNotice', {

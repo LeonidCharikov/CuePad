@@ -66,6 +66,65 @@ function applyBiquadInPlace(samples: Float32Array, c: BiquadCoeffs): void {
   }
 }
 
+/**
+ * Returns the ITU-R BS.1770-4 channel loudness weight for a given channel index & total channels.
+ * - Mono (1 ch): weight 2.0 because Web Audio speaker up-mixing sends mono equally to both L & R (+3 dB).
+ * - Stereo (2 ch): L=1.0, R=1.0.
+ * - 5.1 / Multi-channel: L/R/C=1.0, LFE (idx 3 when >=6ch)=0.0, Surrounds=1.41.
+ */
+function getChannelWeight(channelIndex: number, totalChannels: number): number {
+  if (totalChannels === 1) return 2.0;
+  if (totalChannels === 2) return 1.0;
+  if (totalChannels >= 6) {
+    if (channelIndex === 3) return 0; // LFE excluded per BS.1770-4
+    if (channelIndex >= 4) return 1.41; // Ls, Rs surround weight
+    return 1.0; // L, R, C
+  }
+  return 1.0;
+}
+
+/**
+ * Detects out-of-phase / inverted-polarity stereo audio (L ≈ -R) that cancels out
+ * to near-silence when summed to mono in Discord or in-game voice chat.
+ * If strong negative correlation (< -0.35) is detected, flips Channel 1 polarity in-place.
+ */
+export function fixPhaseInversionInPlace(buffer: AudioBuffer): boolean {
+  if (buffer.numberOfChannels !== 2 || buffer.length < 256) {
+    return false;
+  }
+
+  const left = buffer.getChannelData(0);
+  const right = buffer.getChannelData(1);
+  const step = Math.max(1, Math.floor(buffer.length / 48000));
+
+  let dot = 0;
+  let sumL2 = 0;
+  let sumR2 = 0;
+
+  for (let i = 0; i < buffer.length; i += step) {
+    const l = left[i];
+    const r = right[i];
+    dot += l * r;
+    sumL2 += l * l;
+    sumR2 += r * r;
+  }
+
+  const denom = Math.sqrt(sumL2 * sumR2);
+  if (denom < 1e-6) {
+    return false;
+  }
+
+  const correlation = dot / denom;
+  if (correlation < -0.35) {
+    for (let i = 0; i < right.length; i++) {
+      right[i] = -right[i];
+    }
+    return true;
+  }
+
+  return false;
+}
+
 export interface LoudnessMeasurement {
   /** Gated integrated loudness in LUFS (ITU-R BS.1770-4 / EBU R128) */
   integratedLufs: number;
@@ -78,14 +137,14 @@ export interface LoudnessMeasurement {
 /**
  * Measures Perceptual Integrated Loudness (LUFS) per ITU-R BS.1770-4 / EBU R128
  * across the specified AudioBuffer (or trimmed window).
- * Handles both standard clips (>= 400ms) and ultra-short SFX clips (< 400ms) accurately.
+ * Handles mono, stereo, multi-channel (5.1), and ultra-short SFX clips (< 400ms) accurately.
  */
 export function measureIntegratedLufs(
   buffer: AudioBuffer,
   options?: { trimStart?: number; trimEnd?: number }
 ): LoudnessMeasurement {
   const sampleRate = buffer.sampleRate;
-  const numChannels = Math.min(2, buffer.numberOfChannels);
+  const numChannels = Math.min(6, buffer.numberOfChannels);
   const startSec = clamp(options?.trimStart ?? 0, 0, buffer.duration);
   const endSec = clamp(options?.trimEnd ?? buffer.duration, startSec + 0.01, buffer.duration);
 
@@ -96,7 +155,7 @@ export function measureIntegratedLufs(
   const stage1 = computeStage1HighShelf(sampleRate);
   const stage2 = computeStage2HighPass(sampleRate);
 
-  const filteredChannels: Float32Array[] = [];
+  const filteredChannels: Array<{ data: Float32Array; weight: number }> = [];
   let peakLinear = 0;
 
   for (let c = 0; c < numChannels; c++) {
@@ -105,9 +164,11 @@ export function measureIntegratedLufs(
       const a = Math.abs(raw[i]);
       if (a > peakLinear) peakLinear = a;
     }
+    const weight = getChannelWeight(c, buffer.numberOfChannels);
+    if (weight <= 0) continue;
     applyBiquadInPlace(raw, stage1);
     applyBiquadInPlace(raw, stage2);
-    filteredChannels.push(raw);
+    filteredChannels.push({ data: raw, weight });
   }
 
   const peakDbfs = peakLinear > 1e-7 ? 20 * Math.log10(peakLinear) : -120;
@@ -122,13 +183,12 @@ export function measureIntegratedLufs(
   if (frameCount < blockSamples) {
     // Short SFX (< 400ms): compute K-weighted mean square over entire clip
     let sumEnergy = 0;
-    for (let c = 0; c < numChannels; c++) {
-      const ch = filteredChannels[c];
+    for (const ch of filteredChannels) {
       let chSum = 0;
       for (let i = 0; i < frameCount; i++) {
-        chSum += ch[i] * ch[i];
+        chSum += ch.data[i] * ch.data[i];
       }
-      sumEnergy += chSum / frameCount;
+      sumEnergy += ch.weight * (chSum / frameCount);
     }
     const lufs = sumEnergy > 1e-12 ? -0.691 + 10 * Math.log10(sumEnergy) : -70;
     return {
@@ -140,14 +200,12 @@ export function measureIntegratedLufs(
 
   for (let pos = 0; pos + blockSamples <= frameCount; pos += hopSamples) {
     let blockEnergy = 0;
-    for (let c = 0; c < numChannels; c++) {
-      const ch = filteredChannels[c];
+    for (const ch of filteredChannels) {
       let chSum = 0;
       for (let i = pos; i < pos + blockSamples; i++) {
-        chSum += ch[i] * ch[i];
+        chSum += ch.data[i] * ch.data[i];
       }
-      // Channel weight = 1.0 for Left and Right per BS.1770-4
-      blockEnergy += chSum / blockSamples;
+      blockEnergy += ch.weight * (chSum / blockSamples);
     }
     const blockLufs = blockEnergy > 1e-12 ? -0.691 + 10 * Math.log10(blockEnergy) : -120;
     blockLoudnesses.push(blockLufs);
@@ -197,13 +255,14 @@ export function measureIntegratedLufs(
 
 /**
  * Computes linear gain multiplier to bring a clip from measuredLufs to targetLufs,
- * capped safely within [0.1, 6.0] (+15.5 dB max boost).
+ * capped safely within [-24 dB, +22 dB] (0.063x to 12.6x) so even very quiet user clips
+ * match louder clips cleanly behind CuePad's true-peak limiter.
  */
 export function computeLufsGainMultiplier(measuredLufs: number, targetLufs = -14): number {
   if (!Number.isFinite(measuredLufs) || measuredLufs <= -68) {
     return 1;
   }
-  const deltaDb = clamp(targetLufs - measuredLufs, -24, 15.5);
+  const deltaDb = clamp(targetLufs - measuredLufs, -24, 22);
   return Math.pow(10, deltaDb / 20);
 }
 

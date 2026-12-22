@@ -207,6 +207,8 @@ export default function App() {
       outputDeviceId: settings.outputDeviceId,
       monitorDeviceId: settings.monitorDeviceId,
       enableMonitor: settings.enableMonitor,
+      autoNormalizeLoudness: settings.autoNormalizeLoudness,
+      targetLufs: settings.targetLufs,
     });
     hardwareInputService.setLedFeedbackEnabled(settings.midiLedFeedback);
     saveSettings(settings);
@@ -563,9 +565,13 @@ export default function App() {
       for (const s of current) {
         const res = await audioEngine.measureSoundLufs(s.id, s.trimStart, s.trimEnd);
         if (!res) continue;
-        const gain = computeLufsGainMultiplier(res.integratedLufs, targetLufs);
+        // When live Auto-Normalize is active, reset individual trims to 1.0 (100%) so real-time
+        // LUFS leveling brings every clip cleanly to targetLufs without double-scaling.
+        const nextVol = settings.autoNormalizeLoudness
+          ? 1.0
+          : Number(clamp(computeLufsGainMultiplier(res.integratedLufs, targetLufs), 0.1, 2.0).toFixed(2));
         updates.set(s.id, {
-          volume: Number(clamp(gain, 0.1, 2.0).toFixed(2)),
+          volume: nextVol,
           measuredLufs: res.integratedLufs,
         });
       }
@@ -582,7 +588,7 @@ export default function App() {
       showToast(t('toast.lufsMatched', { count: updates.size, target: targetLufs }));
       return updates.size;
     },
-    [persistSounds, showToast, t]
+    [persistSounds, settings.autoNormalizeLoudness, showToast, t]
   );
 
   const defaultCategoryIdForAdd = useMemo(() => {
@@ -1424,6 +1430,7 @@ export default function App() {
           allTags={allTagNames}
           activeVoices={activeVoices}
           targetLufs={settings.targetLufs}
+          autoNormalizeLoudness={settings.autoNormalizeLoudness}
           onSave={handleSaveEditedSound}
           onDelete={handleDeleteSound}
           onClose={() => setEditingSoundId(null)}

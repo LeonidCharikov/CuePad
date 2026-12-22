@@ -866,14 +866,28 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
 
               {/* Perceptual Loudness Normalization (ITU-R BS.1770-4 LUFS) */}
               <section className="space-y-3">
-                <div>
-                  <h3 className="text-xs font-semibold flex items-center gap-1.5">
-                    <Gauge className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
-                    {t('settings.lufsHeading')}
-                  </h3>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                    {t('settings.lufsDesc')}
-                  </p>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-semibold flex items-center gap-1.5">
+                      <Gauge className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+                      {t('settings.lufsHeading')}
+                    </h3>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      {t('settings.lufsDesc')}
+                    </p>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={settings.autoNormalizeLoudness}
+                      onChange={(e) =>
+                        onUpdateSettings({ autoNormalizeLoudness: e.target.checked })
+                      }
+                      className="accent-[var(--accent-primary)] w-4 h-4"
+                    />
+                    <span>{t('common.enabled')}</span>
+                  </label>
                 </div>
 
                 <div className="flex flex-wrap items-end justify-between gap-3">

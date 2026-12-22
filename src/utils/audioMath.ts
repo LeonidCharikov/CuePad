@@ -105,7 +105,8 @@ export function encodeAudioBufferToWav(
   }
 ): Blob {
   const sampleRate = buffer.sampleRate;
-  const numChannels = Math.min(2, buffer.numberOfChannels);
+  const srcChannels = buffer.numberOfChannels;
+  const numChannels = Math.min(2, srcChannels);
   const startSec = clamp(options?.trimStart ?? 0, 0, buffer.duration);
   const endSec = clamp(options?.trimEnd ?? buffer.duration, startSec + 0.02, buffer.duration);
 
@@ -116,13 +117,40 @@ export function encodeAudioBufferToWav(
   const channels: Float32Array[] = [];
   let maxAbs = 0.0001;
 
-  for (let c = 0; c < numChannels; c++) {
-    const slice = buffer.getChannelData(c).slice(startSample, endSample);
-    channels.push(slice);
-    if (options?.normalize) {
-      for (let i = 0; i < slice.length; i++) {
-        const v = Math.abs(slice[i]);
-        if (v > maxAbs) maxAbs = v;
+  if (srcChannels > 2) {
+    // ITU-R BS.775 stereo downmix so Center dialogue & Surrounds are preserved
+    const outL = new Float32Array(frameCount);
+    const outR = new Float32Array(frameCount);
+    const fl = buffer.getChannelData(0);
+    const fr = buffer.getChannelData(1);
+    const fc = buffer.getChannelData(2);
+    const sl = srcChannels >= 5 ? buffer.getChannelData(srcChannels >= 6 ? 4 : 3) : null;
+    const sr = srcChannels >= 6 ? buffer.getChannelData(5) : null;
+
+    for (let i = 0; i < frameCount; i++) {
+      const idx = startSample + i;
+      const center = (fc[idx] ?? 0) * 0.7071;
+      const lVal = (fl[idx] ?? 0) + center + (sl ? (sl[idx] ?? 0) * 0.7071 : 0);
+      const rVal = (fr[idx] ?? 0) + center + (sr ? (sr[idx] ?? 0) * 0.7071 : 0);
+      outL[i] = lVal;
+      outR[i] = rVal;
+      if (options?.normalize) {
+        const aL = Math.abs(lVal);
+        const aR = Math.abs(rVal);
+        if (aL > maxAbs) maxAbs = aL;
+        if (aR > maxAbs) maxAbs = aR;
+      }
+    }
+    channels.push(outL, outR);
+  } else {
+    for (let c = 0; c < numChannels; c++) {
+      const slice = buffer.getChannelData(c).slice(startSample, endSample);
+      channels.push(slice);
+      if (options?.normalize) {
+        for (let i = 0; i < slice.length; i++) {
+          const v = Math.abs(slice[i]);
+          if (v > maxAbs) maxAbs = v;
+        }
       }
     }
   }

@@ -10,6 +10,7 @@ import type {
 import { clamp, createId, encodeAudioBufferToWav, extractWaveformPeaks } from '../utils/audioMath';
 import {
   computeLufsGainMultiplier,
+  fixPhaseInversionInPlace,
   measureIntegratedLufs,
   type LoudnessMeasurement,
 } from '../utils/lufsNormalizer';
@@ -54,10 +55,13 @@ class CuePadAudioEngine {
   private ctx: SinkAwareAudioContext | null = null;
   private monitorCtx: SinkAwareAudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private masterLimiter: DynamicsCompressorNode | null = null;
   private monitorGain: GainNode | null = null;
+  private monitorLimiter: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
   private analyserScratch: Uint8Array<ArrayBuffer> | null = null;
-  private bufferCache = new Map<string, { buffer: AudioBuffer; byteSize: number }>();
+  private bufferCache = new Map<string, { buffer: AudioBuffer; byteSize: number; lufs: number }>();
+  private trimLufsCache = new Map<string, number>();
   private cachedBytes = 0;
   private readonly maxCacheBytes = 64 * 1024 * 1024; // 64 MB decoded PCM cap
   private readonly maxCacheEntries = 48;
@@ -90,6 +94,18 @@ class CuePadAudioEngine {
   private outputDeviceId = 'default';
   private monitorDeviceId = 'default';
   private enableMonitor = false;
+  private autoNormalizeLoudness = true;
+  private targetLufs = -14;
+
+  private createSafetyLimiter(context: AudioContext): DynamicsCompressorNode {
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -2.0;
+    limiter.knee.value = 6.0;
+    limiter.ratio.value = 12.0;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.08;
+    return limiter;
+  }
 
   private ensureContext(): SinkAwareAudioContext {
     if (!this.ctx) {
@@ -98,12 +114,14 @@ class CuePadAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx({ latencyHint: 'interactive' }) as SinkAwareAudioContext;
       this.masterGain = this.ctx.createGain();
+      this.masterLimiter = this.createSafetyLimiter(this.ctx);
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.72;
 
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-      this.masterGain.connect(this.analyser);
+      this.masterGain.connect(this.masterLimiter);
+      this.masterLimiter.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
 
       if (this.outputDeviceId && this.outputDeviceId !== 'default') {
@@ -128,8 +146,10 @@ class CuePadAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.monitorCtx = new AudioCtx({ latencyHint: 'interactive' }) as SinkAwareAudioContext;
       this.monitorGain = this.monitorCtx.createGain();
+      this.monitorLimiter = this.createSafetyLimiter(this.monitorCtx);
       this.monitorGain.gain.value = this.muted ? 0 : this.masterVolume;
-      this.monitorGain.connect(this.monitorCtx.destination);
+      this.monitorGain.connect(this.monitorLimiter);
+      this.monitorLimiter.connect(this.monitorCtx.destination);
 
       if (this.monitorDeviceId && this.monitorDeviceId !== 'default') {
         void this.applySinkId(this.monitorCtx, this.monitorDeviceId);
@@ -413,6 +433,8 @@ class CuePadAudioEngine {
     outputDeviceId?: string;
     monitorDeviceId?: string;
     enableMonitor?: boolean;
+    autoNormalizeLoudness?: boolean;
+    targetLufs?: number;
   }): void {
     if (options.masterVolume !== undefined) {
       this.masterVolume = clamp(options.masterVolume, 0, 1.5);
@@ -422,6 +444,12 @@ class CuePadAudioEngine {
     }
     if (options.playbackMode !== undefined) {
       this.playbackMode = options.playbackMode;
+    }
+    if (options.autoNormalizeLoudness !== undefined) {
+      this.autoNormalizeLoudness = options.autoNormalizeLoudness;
+    }
+    if (options.targetLufs !== undefined && Number.isFinite(options.targetLufs)) {
+      this.targetLufs = clamp(options.targetLufs, -24, -6);
     }
 
     const effectiveGain = this.muted ? 0 : this.masterVolume;
@@ -451,7 +479,7 @@ class CuePadAudioEngine {
     return buffer.length * buffer.numberOfChannels * 4;
   }
 
-  private putCachedBuffer(soundId: string, buffer: AudioBuffer): void {
+  private putCachedBuffer(soundId: string, buffer: AudioBuffer, lufs: number): void {
     const existing = this.bufferCache.get(soundId);
     if (existing) {
       this.cachedBytes -= existing.byteSize;
@@ -459,7 +487,7 @@ class CuePadAudioEngine {
     }
 
     const byteSize = this.estimateBufferBytes(buffer);
-    this.bufferCache.set(soundId, { buffer, byteSize });
+    this.bufferCache.set(soundId, { buffer, byteSize, lufs });
     this.cachedBytes += byteSize;
 
     // Evict least-recently-used idle buffers when memory budget is exceeded
@@ -485,6 +513,11 @@ class CuePadAudioEngine {
       this.cachedBytes = Math.max(0, this.cachedBytes - existing.byteSize);
       this.bufferCache.delete(soundId);
     }
+    for (const key of this.trimLufsCache.keys()) {
+      if (key.startsWith(`${soundId}:`)) {
+        this.trimLufsCache.delete(key);
+      }
+    }
   }
 
   public isSoundPlaying(soundId: string): boolean {
@@ -500,6 +533,8 @@ class CuePadAudioEngine {
     const ctx = this.ensureContext();
     const arrayBuffer = await blob.arrayBuffer();
     const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    // Auto-fix inverted-phase stereo files so they never cancel to silence in Discord/game mono voice chat
+    fixPhaseInversionInPlace(buffer);
     const peaks = extractWaveformPeaks(buffer, 120);
     const { integratedLufs } = measureIntegratedLufs(buffer);
     return {
@@ -510,21 +545,28 @@ class CuePadAudioEngine {
     };
   }
 
-  public async getBuffer(soundId: string): Promise<AudioBuffer | null> {
+  private async getBufferEntry(
+    soundId: string
+  ): Promise<{ buffer: AudioBuffer; lufs: number } | null> {
     const cached = this.bufferCache.get(soundId);
     if (cached) {
       // Refresh LRU position
       this.bufferCache.delete(soundId);
       this.bufferCache.set(soundId, cached);
-      return cached.buffer;
+      return { buffer: cached.buffer, lufs: cached.lufs };
     }
 
     const blob = await getAudioBlob(soundId);
     if (!blob) return null;
 
-    const { buffer } = await this.decodeBlob(blob);
-    this.putCachedBuffer(soundId, buffer);
-    return buffer;
+    const { buffer, lufs } = await this.decodeBlob(blob);
+    this.putCachedBuffer(soundId, buffer, lufs);
+    return { buffer, lufs };
+  }
+
+  public async getBuffer(soundId: string): Promise<AudioBuffer | null> {
+    const entry = await this.getBufferEntry(soundId);
+    return entry ? entry.buffer : null;
   }
 
   /**
@@ -554,8 +596,17 @@ class CuePadAudioEngine {
     }
   ): Promise<string | null> {
     const ctx = this.ensureContext();
-    const buffer = await this.getBuffer(sound.id);
-    if (!buffer || !this.masterGain) return null;
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore resume errors in restricted contexts
+      }
+    }
+
+    const entry = await this.getBufferEntry(sound.id);
+    if (!entry || !this.masterGain) return null;
+    const { buffer, lufs: fullBufferLufs } = entry;
 
     if (this.playbackMode === 'single' || overrides?.forceSingle) {
       this.stopAll();
@@ -567,8 +618,32 @@ class CuePadAudioEngine {
     const clipDuration = trimEnd - trimStart;
     const playbackRate = clamp(overrides?.playbackRate ?? sound.playbackRate ?? 1, 0.5, 2.0);
     const playDurationSec = clipDuration / playbackRate;
-    const volume = clamp(overrides?.volume ?? sound.volume, 0, 2.0);
+    const userVolume = clamp(overrides?.volume ?? sound.volume, 0, 2.0);
     const loop = overrides?.loop ?? sound.loop;
+
+    // Real-time perceptual LUFS auto-leveling so quiet and loud user clips match consistently
+    let autoLufsGain = 1.0;
+    if (this.autoNormalizeLoudness) {
+      const isTrimmed = trimStart > 0.02 || trimEnd < buffer.duration - 0.02;
+      let clipLufs = fullBufferLufs;
+      if (isTrimmed) {
+        const trimKey = `${sound.id}:${trimStart.toFixed(2)}:${trimEnd.toFixed(2)}`;
+        const cachedTrimLufs = this.trimLufsCache.get(trimKey);
+        if (cachedTrimLufs !== undefined) {
+          clipLufs = cachedTrimLufs;
+        } else {
+          clipLufs = measureIntegratedLufs(buffer, { trimStart, trimEnd }).integratedLufs;
+          if (this.trimLufsCache.size > 128) {
+            this.trimLufsCache.clear();
+          }
+          this.trimLufsCache.set(trimKey, clipLufs);
+        }
+      }
+      autoLufsGain = computeLufsGainMultiplier(clipLufs, this.targetLufs);
+    }
+
+    // Combined gain safely guarded by masterLimiter & monitorLimiter (-2 dBFS true-peak ceiling)
+    const effectiveVolume = clamp(userVolume * autoLufsGain, 0, 16.0);
 
     const rawFadeIn = clamp(overrides?.fadeIn ?? sound.fadeIn, 0, playDurationSec);
     const rawFadeOut = clamp(overrides?.fadeOut ?? sound.fadeOut, 0, playDurationSec);
@@ -592,7 +667,7 @@ class CuePadAudioEngine {
     }
 
     const gainNode = ctx.createGain();
-    this.scheduleEnvelope(gainNode, now, volume, fadeIn, fadeOut, playDurationSec, loop);
+    this.scheduleEnvelope(gainNode, now, effectiveVolume, fadeIn, fadeOut, playDurationSec, loop);
 
     source.connect(gainNode);
     gainNode.connect(this.masterGain);
@@ -601,6 +676,13 @@ class CuePadAudioEngine {
     let monitorGain: GainNode | undefined;
     const monCtx = this.ensureMonitorContext();
     if (monCtx && this.monitorGain) {
+      if (monCtx.state === 'suspended') {
+        try {
+          await monCtx.resume();
+        } catch {
+          // Ignore resume errors
+        }
+      }
       const monNow = monCtx.currentTime + 0.005;
       monitorSource = monCtx.createBufferSource();
       monitorSource.buffer = buffer;
@@ -611,7 +693,7 @@ class CuePadAudioEngine {
         monitorSource.loopEnd = trimEnd;
       }
       monitorGain = monCtx.createGain();
-      this.scheduleEnvelope(monitorGain, monNow, volume, fadeIn, fadeOut, playDurationSec, loop);
+      this.scheduleEnvelope(monitorGain, monNow, effectiveVolume, fadeIn, fadeOut, playDurationSec, loop);
       monitorSource.connect(monitorGain);
       monitorGain.connect(this.monitorGain);
 
@@ -881,7 +963,8 @@ class CuePadAudioEngine {
     });
 
     const decoded = await this.decodeBlob(wavBlob);
-    this.putCachedBuffer(soundId, decoded.buffer);
+    this.invalidateCache(soundId);
+    this.putCachedBuffer(soundId, decoded.buffer, decoded.lufs);
     return {
       blob: wavBlob,
       duration: decoded.duration,

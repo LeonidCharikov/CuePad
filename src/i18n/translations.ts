@@ -264,7 +264,7 @@ export const EN_TRANSLATIONS = {
     'Tip for Discord: In Discord Voice & Video, select "CABLE Output" as Input Device and set Noise Suppression to None so sound effects are not muted by Krisp.',
   'settings.lufsHeading': 'Perceptual Loudness Normalization (EBU R128 / LUFS)',
   'settings.lufsDesc':
-    'Uses K-weighted gated loudness measurement so quiet voice clips and loud sound effects play at consistent perceived volume.',
+    'Automatically levels quiet clips and loud sound effects to the same perceived volume with a safety limiter and stereo phase-cancellation fix.',
   'settings.targetLufs': 'Target Integrated Loudness',
   'settings.lufs12': '-12 LUFS (Punchy / Memes)',
   'settings.lufs14': '-14 LUFS (Discord / Streaming Default)',
@@ -634,7 +634,7 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
     'Совет для Discord: в настройках «Голос и видео» выберите «CABLE Output» как устройство ввода и отключите шумоподавление Krisp, чтобы оно не глушило звуки.',
   'settings.lufsHeading': 'Нормализация воспринимаемой громкости (EBU R128 / LUFS)',
   'settings.lufsDesc':
-    'Использует K-взвешенное измерение громкости, чтобы тихие реплики и громкие эффекты звучали на одном уровне.',
+    'Автоматически выравнивает тихие и громкие звуки до одного уровня в реальном времени с защитным лимитером и исправлением противофазы.',
   'settings.targetLufs': 'Целевая громкость',
   'settings.lufs12': '-12 LUFS (Громко / Мемы)',
   'settings.lufs14': '-14 LUFS (Discord / Стримы)',

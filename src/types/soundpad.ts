@@ -107,6 +107,8 @@ export interface AppSettings {
   pttReleaseDelayMs: number;
   /** Target integrated loudness in LUFS for perceptual normalization (default -14) */
   targetLufs: number;
+  /** Automatically level every sound to targetLufs in real time during playback with safety limiter */
+  autoNormalizeLoudness: boolean;
   /** Send LED Note-On feedback back to connected MIDI controllers */
   midiLedFeedback: boolean;
   /** Mix user's real microphone into Primary Output (e.g. VB-Cable) alongside soundboard clips */

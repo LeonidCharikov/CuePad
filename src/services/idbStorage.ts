@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pttKey: 'V',
   pttReleaseDelayMs: 180,
   targetLufs: -14,
+  autoNormalizeLoudness: true,
   midiLedFeedback: true,
   micPassthroughEnabled: false,
   micInputDeviceId: 'default',
