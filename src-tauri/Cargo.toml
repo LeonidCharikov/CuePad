@@ -1,6 +1,6 @@
 [package]
 name = "cuepad"
-version = "0.1.0"
+version = "0.3.0"
 description = "Minimalist offline-first PC soundboard with OS-level global hotkeys, Auto-PTT, and auto-updates"
 authors = ["CuePad Contributors"]
 license = "MIT"
