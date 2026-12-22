@@ -46,6 +46,7 @@ import {
   saveSounds,
 } from './services/idbStorage';
 import { audioEngine } from './services/audioEngine';
+import { removeSoundImageBlob } from './services/imageCacheService';
 import { globalHotkeyBridge } from './services/globalHotkeyService';
 import {
   hardwareBindingsEqual,
@@ -728,6 +729,7 @@ export default function App() {
       audioEngine.stopSound(soundId);
       audioEngine.invalidateCache(soundId);
       void deleteAudioBlob(soundId);
+      void removeSoundImageBlob(soundId);
       persistSounds((prev) => prev.filter((s) => s.id !== soundId));
       showToast(t('toast.deletedSound'));
     },
@@ -940,7 +942,7 @@ export default function App() {
             onOpenPackModal={() => setShowPackModal(true)}
             onOpenMicModal={() => setShowMicModal(true)}
             onOpenDesktopModal={() => {
-              setDesktopModalTab('audio');
+              setDesktopModalTab('appearance');
               setShowDesktopModal(true);
             }}
             availableUpdateVersion={
@@ -983,7 +985,7 @@ export default function App() {
                 }}
                 onOpenDesktopModal={() => {
                   setMobileMenuOpen(false);
-                  setDesktopModalTab('audio');
+                  setDesktopModalTab('appearance');
                   setShowDesktopModal(true);
                 }}
                 availableUpdateVersion={
@@ -1274,12 +1276,21 @@ export default function App() {
                 </div>
               </div>
             ) : settings.viewMode === 'grid' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              <div
+                className={
+                  settings.padVisualStyle === 'cover-hover'
+                    ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5'
+                    : settings.padVisualStyle === 'cover-controls'
+                    ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4'
+                    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4'
+                }
+              >
                 {visibleSounds.map((sound) => (
                   <SoundPadCard
                     key={sound.id}
                     sound={sound}
                     categoryName={categoryNameById.get(sound.categoryId) ?? t('common.general')}
+                    visualStyle={settings.padVisualStyle}
                     playProgress={voiceProgressBySoundId.get(sound.id) ?? null}
                     isRecordingHotkey={recordingHotkeySoundId === sound.id}
                     onPressStart={handleTriggerPress}
@@ -1303,7 +1314,11 @@ export default function App() {
                 }}
               >
                 <div
-                  className="grid grid-cols-[36px_minmax(150px,1.5fr)_minmax(110px,1fr)_96px_76px_124px_70px] items-center gap-3 px-3.5 py-2 border-b text-[11px] font-medium"
+                  className={`grid items-center gap-3 px-3.5 py-2 border-b text-[11px] font-medium ${
+                    settings.padVisualStyle !== 'waveform'
+                      ? 'grid-cols-[44px_minmax(180px,2fr)_96px_76px_124px_70px]'
+                      : 'grid-cols-[36px_minmax(150px,1.5fr)_minmax(110px,1fr)_96px_76px_124px_70px]'
+                  }`}
                   style={{
                     borderColor: 'var(--border-subtle)',
                     color: 'var(--text-muted)',
@@ -1311,7 +1326,7 @@ export default function App() {
                 >
                   <span />
                   <span>{t('list.colSound')}</span>
-                  <span>{t('list.colWaveform')}</span>
+                  {settings.padVisualStyle === 'waveform' && <span>{t('list.colWaveform')}</span>}
                   <span className="text-right">{t('list.colHotkey')}</span>
                   <span className="text-right">{t('list.colLength')}</span>
                   <span className="text-right">{t('list.colVolume')}</span>
@@ -1323,6 +1338,7 @@ export default function App() {
                     key={sound.id}
                     sound={sound}
                     categoryName={categoryNameById.get(sound.categoryId) ?? t('common.general')}
+                    visualStyle={settings.padVisualStyle}
                     playProgress={voiceProgressBySoundId.get(sound.id) ?? null}
                     isRecordingHotkey={recordingHotkeySoundId === sound.id}
                     onPressStart={handleTriggerPress}

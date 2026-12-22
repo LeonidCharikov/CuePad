@@ -64,7 +64,7 @@ export const EN_TRANSLATIONS = {
   'sidebar.filterByTags': 'Filter by tags',
   'sidebar.recordVoiceClip': 'Record Voice Clip',
   'sidebar.importExportPacks': 'Import / Export Packs',
-  'sidebar.globalHotkeysAudio': 'Global Hotkeys & Audio',
+  'sidebar.globalHotkeysAudio': 'Settings & Appearance',
   'sidebar.updateAvailable': 'Update v{version}',
 
   // Main viewport & Empty states
@@ -168,6 +168,12 @@ export const EN_TRANSLATIONS = {
   'editor.quickAdd': 'Quick add:',
   'editor.loopPlayback': 'Loop playback until stopped',
   'editor.deleteSound': 'Delete Sound',
+  'editor.coverImage': 'Cover Picture',
+  'editor.chooseImage': 'Choose Picture',
+  'editor.changeImage': 'Change',
+  'editor.removeImage': 'Remove',
+  'editor.imageHint': 'Square tile image (PNG, JPG, WebP, GIF)',
+  'editor.imageErr': 'Could not load image. Choose a PNG, JPG, WebP, or GIF file.',
 
   // Sound Pack Modal
   'pack.title': 'Sound Packs (.cuepack)',
@@ -196,12 +202,28 @@ export const EN_TRANSLATIONS = {
   'pack.importFail': 'Could not import sound pack.',
 
   // Desktop / Audio / Auto-PTT / Hardware / Updates Modal
-  'settings.title': 'Audio, Auto-PTT & Hardware Setup',
+  'settings.title': 'Settings & Setup',
   'settings.close': 'Close settings',
+  'settings.tab.appearance': 'Appearance',
   'settings.tab.audio': 'Audio & LUFS',
   'settings.tab.hotkeys': 'Hotkeys & Auto-PTT',
   'settings.tab.hardware': 'MIDI & Stream Deck',
   'settings.tab.updates': 'Updates',
+  'settings.appearanceHeading': 'Sound Pad & List Visual Style',
+  'settings.appearanceDesc':
+    'Choose whether sound pads and list rows display the classic audio waveform bar or your custom sound pictures.',
+  'settings.style.waveform.title': 'Classic Waveform',
+  'settings.style.waveform.desc': 'Studio cards and list rows with live audio waveform bars.',
+  'settings.style.coverControls.title': 'Picture + Control Bar',
+  'settings.style.coverControls.desc':
+    'Square cover tile with Play, Volume, Favorite, and Cut controls pinned below, plus thumbnails in list view.',
+  'settings.style.coverHover.title': 'Picture + Hover Overlay',
+  'settings.style.coverHover.desc':
+    'Clean square picture tiles; Play, Favorite, Cut, and Volume appear smoothly on cursor hover.',
+  'settings.themeHeading': 'Color Theme',
+  'settings.themeDesc': 'Switch CuePad between Studio Dark, OLED Black, and Paper Light.',
+  'settings.tipImages':
+    'Tip: Click the Cut / Edit button on any sound to upload or drop a PNG, JPG, WebP, or animated GIF picture.',
   'settings.defaultOutput': 'System Default Output',
   'settings.audioHeading': 'Audio Output Device (Virtual Cable / Game Mic)',
   'settings.audioDesc':
@@ -382,7 +404,7 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'sidebar.filterByTags': 'Фильтр по тегам',
   'sidebar.recordVoiceClip': 'Записать с микрофона',
   'sidebar.importExportPacks': 'Импорт / Экспорт паков',
-  'sidebar.globalHotkeysAudio': 'Клавиши, звук и авто-PTT',
+  'sidebar.globalHotkeysAudio': 'Настройки и вид',
   'sidebar.updateAvailable': 'Обновление v{version}',
 
   // Main viewport & Empty states
@@ -486,6 +508,12 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'editor.quickAdd': 'Быстро добавить:',
   'editor.loopPlayback': 'Зациклить до остановки',
   'editor.deleteSound': 'Удалить звук',
+  'editor.coverImage': 'Картинка звука',
+  'editor.chooseImage': 'Выбрать',
+  'editor.changeImage': 'Заменить',
+  'editor.removeImage': 'Убрать',
+  'editor.imageHint': 'Обложка плитки (PNG, JPG, WebP, GIF)',
+  'editor.imageErr': 'Не удалось загрузить картинку. Выберите PNG, JPG, WebP или GIF.',
 
   // Sound Pack Modal
   'pack.title': 'Звуковые паки (.cuepack)',
@@ -514,12 +542,28 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'pack.importFail': 'Не удалось импортировать пак звуков.',
 
   // Desktop / Audio / Auto-PTT / Hardware / Updates Modal
-  'settings.title': 'Звук, Авто-PTT и контроллеры',
+  'settings.title': 'Настройки и оформление',
   'settings.close': 'Закрыть настройки',
+  'settings.tab.appearance': 'Внешний вид',
   'settings.tab.audio': 'Звук и LUFS',
   'settings.tab.hotkeys': 'Клавиши и Авто-PTT',
   'settings.tab.hardware': 'MIDI и Stream Deck',
   'settings.tab.updates': 'Обновления',
+  'settings.appearanceHeading': 'Отображение пэдов и списка звуков',
+  'settings.appearanceDesc':
+    'Выберите, показывать ли классическую аудиоволну или квадратные плитки с картинками вместо полосы волны.',
+  'settings.style.waveform.title': 'Аудиоволна',
+  'settings.style.waveform.desc': 'Классические студийные карточки и список с полосой звуковой волны.',
+  'settings.style.coverControls.title': 'Картинка + панель снизу',
+  'settings.style.coverControls.desc':
+    'Квадратная картинка и кнопки Воспроизведения, Громкости, Избранного и Обрезки снизу; миниатюры в списке.',
+  'settings.style.coverHover.title': 'Картинка + при наведении',
+  'settings.style.coverHover.desc':
+    'Чистые квадратные плитки с картинками; кнопки Play, Избранное, Обрезка и громкость появляются при наведении.',
+  'settings.themeHeading': 'Цветовая тема',
+  'settings.themeDesc': 'Переключайте оформление между Тёмной, OLED Чёрной и Светлой темами.',
+  'settings.tipImages':
+    'Совет: нажмите кнопку Обрезки (ножницы) на любом звуке, чтобы добавить PNG, JPG, WebP или анимированный GIF.',
   'settings.defaultOutput': 'Системное устройство по умолчанию',
   'settings.audioHeading': 'Устройство вывода (виртуальный кабель / микрофон)',
   'settings.audioDesc':

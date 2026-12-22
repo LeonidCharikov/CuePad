@@ -1,8 +1,9 @@
 import JSZip from 'jszip';
 import type { Category, PackManifest, PackManifestSound, SoundItem } from '../types/soundpad';
 import { clamp, createId, getFileExtension } from '../utils/audioMath';
+import { getImageExtensionFromMime, getMimeFromImageFilename } from '../utils/imageUtils';
 import { audioEngine } from './audioEngine';
-import { getAudioBlob, saveAudioBlob } from './idbStorage';
+import { getAudioBlob, getImageBlob, saveAudioBlob, saveImageBlob } from './idbStorage';
 
 export interface ExportPackOptions {
   packName: string;
@@ -18,7 +19,7 @@ export interface ImportPackResult {
 }
 
 /**
- * Exports a portable .cuepack archive (ZIP containing manifest.json + /audio/* files).
+ * Exports a portable .cuepack archive (ZIP containing manifest.json + /audio/* + optional /images/* files).
  */
 export async function exportSoundPack(options: ExportPackOptions): Promise<Blob> {
   const zip = new JSZip();
@@ -36,6 +37,17 @@ export async function exportSoundPack(options: ExportPackOptions): Promise<Blob>
     usedCategories.add(categoryName);
 
     zip.file(audioFile, blob);
+
+    let imageFile: string | undefined;
+    if (sound.hasImage) {
+      const imgBlob = await getImageBlob(sound.id);
+      if (imgBlob) {
+        const imgExt = getImageExtensionFromMime(imgBlob.type);
+        imageFile = `images/${sound.id}.${imgExt}`;
+        zip.file(imageFile, imgBlob);
+      }
+    }
+
     manifestSounds.push({
       id: sound.id,
       name: sound.name,
@@ -57,6 +69,7 @@ export async function exportSoundPack(options: ExportPackOptions): Promise<Blob>
       mimeType: sound.mimeType,
       extension: ext,
       audioFile,
+      imageFile,
     });
   }
 
@@ -146,6 +159,21 @@ export async function importSoundPack(
       const newId = createId('snd');
       await saveAudioBlob(newId, blob);
 
+      let hasImage = false;
+      let imageUpdatedAt: number | undefined;
+      if (typeof entry.imageFile === 'string' && entry.imageFile.trim()) {
+        const imgZipEntry = zip.file(entry.imageFile);
+        if (imgZipEntry) {
+          const imgBuf = await imgZipEntry.async('arraybuffer');
+          const imgBlob = new Blob([imgBuf], {
+            type: getMimeFromImageFilename(entry.imageFile),
+          });
+          await saveImageBlob(newId, imgBlob);
+          hasImage = true;
+          imageUpdatedAt = Date.now();
+        }
+      }
+
       let assignedHotkey = '';
       if (options?.keepHotkeys !== false && typeof entry.hotkey === 'string' && entry.hotkey.trim()) {
         if (!claimedHotkeys.has(entry.hotkey)) {
@@ -178,6 +206,8 @@ export async function importSoundPack(
         playbackRate: clamp(entry.playbackRate ?? 1, 0.5, 2),
         loop: Boolean(entry.loop),
         favorite: Boolean(entry.favorite),
+        hasImage,
+        imageUpdatedAt,
         measuredLufs: decoded.lufs,
         mimeType,
         extension: entry.extension || getFileExtension(entry.audioFile, mimeType),

@@ -1,13 +1,15 @@
 import React from 'react';
-import { Play, Repeat, Scissors, Square, Star } from 'lucide-react';
-import type { SoundItem } from '../types/soundpad';
+import { Music2, Play, Repeat, Scissors, Square, Star } from 'lucide-react';
+import type { PadVisualStyle, SoundItem } from '../types/soundpad';
 import { formatDuration, formatHotkeyDisplay, getEffectiveDuration } from '../utils/audioMath';
 import { MiniWaveform } from './MiniWaveform';
 import { useI18n } from '../i18n/I18nContext';
+import { useSoundImageUrl } from '../services/imageCacheService';
 
 interface SoundListRowProps {
   sound: SoundItem;
   categoryName: string;
+  visualStyle: PadVisualStyle;
   playProgress: number | null;
   isRecordingHotkey: boolean;
   onPressStart: (sound: SoundItem) => void;
@@ -25,6 +27,7 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
   ({
     sound,
     categoryName,
+    visualStyle,
     playProgress,
     isRecordingHotkey,
     onPressStart,
@@ -38,6 +41,13 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
     onDragStartSound,
   }) => {
     const { t } = useI18n();
+    const isPictureList = visualStyle !== 'waveform';
+    const imageUrl = useSoundImageUrl(
+      sound.id,
+      isPictureList && Boolean(sound.hasImage),
+      sound.imageUpdatedAt
+    );
+
     const isPlaying = playProgress !== null;
     const effectiveDur = getEffectiveDuration(sound);
     const isHoldMode = sound.triggerMode === 'hold';
@@ -66,29 +76,85 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
           e.dataTransfer.effectAllowed = 'move';
           onDragStartSound(sound.id);
         }}
-        className="grid grid-cols-[36px_minmax(150px,1.5fr)_minmax(110px,1fr)_96px_76px_124px_70px] items-center gap-3 px-3.5 py-2 border-b text-xs transition-colors hover:bg-[var(--bg-hover)] select-none"
+        className={`group relative grid items-center gap-3 px-3.5 py-2 border-b text-xs transition-colors hover:bg-[var(--bg-hover)] select-none ${
+          isPictureList
+            ? 'grid-cols-[44px_minmax(180px,2fr)_96px_76px_124px_70px]'
+            : 'grid-cols-[36px_minmax(150px,1.5fr)_minmax(110px,1fr)_96px_76px_124px_70px]'
+        }`}
         style={{
           borderColor: 'var(--border-subtle)',
           backgroundColor: isPlaying ? 'var(--accent-playing-soft)' : 'transparent',
         }}
       >
-        {/* Play / Hold / Stop */}
-        <button
-          type="button"
-          {...triggerProps}
-          className="w-7 h-7 rounded-md flex items-center justify-center transition-colors"
-          style={{
-            backgroundColor: isPlaying ? 'var(--accent-playing)' : 'var(--bg-elevated)',
-            color: isPlaying ? '#ffffff' : 'var(--text-primary)',
-          }}
-          aria-label={isHoldMode ? `Hold to play ${sound.name}` : isPlaying ? `Stop ${sound.name}` : `Play ${sound.name}`}
-        >
-          {isPlaying && !isHoldMode ? (
-            <Square className="w-3 h-3 fill-current" />
-          ) : (
-            <Play className="w-3 h-3 fill-current" />
-          )}
-        </button>
+        {/* Left Trigger: Square Cover Picture (Picture Mode) OR Play Button (Waveform Mode) */}
+        {isPictureList ? (
+          <button
+            type="button"
+            {...triggerProps}
+            className="relative w-10 h-10 rounded-lg border overflow-hidden flex items-center justify-center shrink-0 transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: isPlaying ? 'var(--accent-playing)' : 'var(--border-subtle)',
+            }}
+            aria-label={
+              isHoldMode
+                ? `Hold to play ${sound.name}`
+                : isPlaying
+                ? `Stop ${sound.name}`
+                : `Play ${sound.name}`
+            }
+          >
+            {imageUrl ? (
+              <img
+                src={imageUrl}
+                alt={sound.name}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Music2 className="w-4 h-4 opacity-50" style={{ color: 'var(--text-muted)' }} />
+            )}
+            <span
+              className={`absolute inset-0 flex items-center justify-center transition-opacity duration-150 ${
+                isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+              }`}
+              style={{
+                backgroundColor: isPlaying ? 'rgba(16, 185, 129, 0.78)' : 'rgba(10, 12, 16, 0.6)',
+                color: '#ffffff',
+              }}
+            >
+              {isPlaying && !isHoldMode ? (
+                <Square className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            {...triggerProps}
+            className="w-7 h-7 rounded-md flex items-center justify-center transition-colors"
+            style={{
+              backgroundColor: isPlaying ? 'var(--accent-playing)' : 'var(--bg-elevated)',
+              color: isPlaying ? '#ffffff' : 'var(--text-primary)',
+            }}
+            aria-label={
+              isHoldMode
+                ? `Hold to play ${sound.name}`
+                : isPlaying
+                ? `Stop ${sound.name}`
+                : `Play ${sound.name}`
+            }
+          >
+            {isPlaying && !isHoldMode ? (
+              <Square className="w-3 h-3 fill-current" />
+            ) : (
+              <Play className="w-3 h-3 fill-current" />
+            )}
+          </button>
+        )}
 
         {/* Title + Category, Mode, Hardware & Tags */}
         <div className="min-w-0">
@@ -105,7 +171,10 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
               <Repeat className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+          <div
+            className="flex items-center gap-1.5 text-[11px] truncate"
+            style={{ color: 'var(--text-muted)' }}
+          >
             <span>{categoryName}</span>
             {isHoldMode && (
               <>
@@ -139,22 +208,24 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
           </div>
         </div>
 
-        {/* Mini Waveform */}
-        <button
-          type="button"
-          {...triggerProps}
-          className="w-full py-1"
-          aria-label={`Play waveform for ${sound.name}`}
-        >
-          <MiniWaveform
-            peaks={sound.peaks}
-            duration={sound.duration}
-            trimStart={sound.trimStart}
-            trimEnd={sound.trimEnd}
-            playProgress={playProgress}
-            height={22}
-          />
-        </button>
+        {/* Mini Waveform (Classic Waveform mode only) */}
+        {!isPictureList && (
+          <button
+            type="button"
+            {...triggerProps}
+            className="w-full py-1"
+            aria-label={`Play waveform for ${sound.name}`}
+          >
+            <MiniWaveform
+              peaks={sound.peaks}
+              duration={sound.duration}
+              trimStart={sound.trimStart}
+              trimEnd={sound.trimEnd}
+              playProgress={playProgress}
+              height={22}
+            />
+          </button>
+        )}
 
         {/* Hotkey */}
         <div className="flex justify-end">
@@ -232,6 +303,19 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
             <Scissors className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        {/* Subtle bottom playback sweep bar in picture list mode */}
+        {isPictureList && isPlaying && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5">
+            <div
+              className="h-full origin-left transition-transform duration-75"
+              style={{
+                transform: `scaleX(${Math.max(0.02, playProgress ?? 0)})`,
+                backgroundColor: 'var(--accent-playing)',
+              }}
+            />
+          </div>
+        )}
       </div>
     );
   }

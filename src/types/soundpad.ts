@@ -4,6 +4,8 @@ export type Language = 'en' | 'ru';
 
 export type ViewMode = 'grid' | 'list';
 
+export type PadVisualStyle = 'waveform' | 'cover-controls' | 'cover-hover';
+
 export type GlobalPlaybackMode = 'overlap' | 'single';
 
 export type TriggerMode = 'trigger' | 'hold' | 'toggle';
@@ -62,6 +64,10 @@ export interface SoundItem {
   loop: boolean;
   /** Favorite flag for quick filtering */
   favorite: boolean;
+  /** True when a custom cover image blob is stored in IndexedDB for this sound */
+  hasImage?: boolean;
+  /** Cache-busting timestamp whenever the cover image is added/updated */
+  imageUpdatedAt?: number;
   /** Measured ITU-R BS.1770-4 integrated loudness in LUFS, or null if unmeasured */
   measuredLufs?: number | null;
   /** Original MIME type */
@@ -82,6 +88,8 @@ export interface AppSettings {
   theme: ThemeMode;
   language: Language;
   viewMode: ViewMode;
+  /** Visual card/list presentation style: waveform bar, square picture + bar, or square picture + hover controls */
+  padVisualStyle: PadVisualStyle;
   masterVolume: number;
   muted: boolean;
   playbackMode: GlobalPlaybackMode;
@@ -134,6 +142,7 @@ export interface PackManifestSound {
   mimeType: string;
   extension: string;
   audioFile: string;
+  imageFile?: string;
 }
 
 export interface PackManifest {

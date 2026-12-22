@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   Gauge,
+  ImagePlus,
   Keyboard,
   Play,
   RotateCcw,
@@ -32,6 +33,12 @@ import {
 import { computeLufsGainMultiplier, type LoudnessMeasurement } from '../utils/lufsNormalizer';
 import { audioEngine } from '../services/audioEngine';
 import { saveAudioBlob } from '../services/idbStorage';
+import {
+  removeSoundImageBlob,
+  setSoundImageBlob,
+  useSoundImageUrl,
+} from '../services/imageCacheService';
+import { processSoundCoverImage } from '../utils/imageUtils';
 import {
   hardwareBindingsEqual,
   hardwareInputService,
@@ -96,9 +103,57 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       : null
   );
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const existingImageUrl = useSoundImageUrl(sound.id, sound.hasImage, sound.imageUpdatedAt);
+  const [pendingImageAction, setPendingImageAction] = useState<'keep' | 'replace' | 'remove'>('keep');
+  const [pendingImageBlob, setPendingImageBlob] = useState<Blob | null>(null);
+  const [pendingImagePreviewUrl, setPendingImagePreviewUrl] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragTargetRef = useRef<DragTarget>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const displayedImageUrl =
+    pendingImageAction === 'remove'
+      ? null
+      : pendingImageAction === 'replace'
+      ? pendingImagePreviewUrl
+      : existingImageUrl;
+
+  useEffect(() => {
+    return () => {
+      if (pendingImagePreviewUrl) {
+        URL.revokeObjectURL(pendingImagePreviewUrl);
+      }
+    };
+  }, [pendingImagePreviewUrl]);
+
+  const handleSelectImageFile = async (file: File) => {
+    setImageError(null);
+    try {
+      const processed = await processSoundCoverImage(file);
+      const preview = URL.createObjectURL(processed);
+      setPendingImagePreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return preview;
+      });
+      setPendingImageBlob(processed);
+      setPendingImageAction('replace');
+    } catch {
+      setImageError(t('editor.imageErr'));
+    }
+  };
+
+  const handleRemoveImage = () => {
+    setImageError(null);
+    setPendingImageBlob(null);
+    setPendingImagePreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setPendingImageAction('remove');
+  };
 
   const activePreview = useMemo(
     () => activeVoices.find((v) => v.soundId === sound.id),
@@ -540,9 +595,23 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
     return allTags.filter((t) => !existing.has(t.toLowerCase())).slice(0, 6);
   }, [allTags, tags]);
 
-  const handleCommitSave = () => {
+  const handleCommitSave = async () => {
     hardwareInputService.cancelLearn();
     audioEngine.stopSound(sound.id);
+
+    let nextHasImage = Boolean(sound.hasImage);
+    let nextImageUpdatedAt = sound.imageUpdatedAt;
+
+    if (pendingImageAction === 'replace' && pendingImageBlob) {
+      await setSoundImageBlob(sound.id, pendingImageBlob);
+      nextHasImage = true;
+      nextImageUpdatedAt = Date.now();
+    } else if (pendingImageAction === 'remove') {
+      await removeSoundImageBlob(sound.id);
+      nextHasImage = false;
+      nextImageUpdatedAt = Date.now();
+    }
+
     onSave({
       ...sound,
       name: name.trim() || sound.name,
@@ -558,6 +627,8 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       duration,
       playbackRate,
       loop,
+      hasImage: nextHasImage,
+      imageUpdatedAt: nextImageUpdatedAt,
       tags,
       peaks,
       measuredLufs: loudness?.integratedLufs ?? sound.measuredLufs ?? null,
@@ -612,45 +683,139 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* Row 1: Title & Category */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
-            <div className="md:col-span-7">
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                {t('editor.soundTitle')}
-              </label>
+          {/* Row 1: Cover Picture + Title & Category */}
+          <div className="flex flex-col sm:flex-row gap-4 items-start">
+            {/* Square Cover Picture Picker */}
+            <div className="shrink-0 flex items-center sm:flex-col gap-3 sm:gap-1.5">
               <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full h-9 px-3 text-sm rounded-lg border outline-none focus:border-[var(--accent-primary)]"
-                style={{
-                  backgroundColor: 'var(--bg-canvas)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleSelectImageFile(file);
+                  e.target.value = '';
                 }}
               />
-            </div>
-
-            <div className="md:col-span-5">
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                {t('editor.category')}
-              </label>
-              <select
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full h-9 px-2.5 text-sm rounded-lg border outline-none focus:border-[var(--accent-primary)]"
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingImage(true);
+                }}
+                onDragLeave={() => setIsDraggingImage(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingImage(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) void handleSelectImageFile(file);
+                }}
+                className="group relative w-20 h-20 rounded-xl border overflow-hidden flex flex-col items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent-primary)]"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
+                  borderColor: isDraggingImage ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                  borderStyle: displayedImageUrl ? 'solid' : 'dashed',
                 }}
+                title={t('editor.imageHint')}
+                aria-label={t('editor.coverImage')}
               >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
+                {displayedImageUrl ? (
+                  <>
+                    <img
+                      src={displayedImageUrl}
+                      alt={name || sound.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center">
+                      <ImagePlus className="w-5 h-5 text-white" />
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center gap-1 px-1 text-center" style={{ color: 'var(--text-muted)' }}>
+                    <ImagePlus className="w-5 h-5" />
+                    <span className="text-[10px] leading-tight">{t('editor.chooseImage')}</span>
+                  </div>
+                )}
+              </button>
+
+              <div className="flex sm:justify-center items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  className="hover:underline whitespace-nowrap"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  {displayedImageUrl ? t('editor.changeImage') : t('editor.coverImage')}
+                </button>
+                {displayedImageUrl && (
+                  <>
+                    <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span>
+                    <button
+                      type="button"
+                      onClick={handleRemoveImage}
+                      className="hover:underline whitespace-nowrap"
+                      style={{ color: 'var(--accent-danger)' }}
+                    >
+                      {t('editor.removeImage')}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 w-full space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+                <div className="md:col-span-7">
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    {t('editor.soundTitle')}
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full h-9 px-3 text-sm rounded-lg border outline-none focus:border-[var(--accent-primary)]"
+                    style={{
+                      backgroundColor: 'var(--bg-canvas)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                </div>
+
+                <div className="md:col-span-5">
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    {t('editor.category')}
+                  </label>
+                  <select
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="w-full h-9 px-2.5 text-sm rounded-lg border outline-none focus:border-[var(--accent-primary)]"
+                    style={{
+                      backgroundColor: 'var(--bg-canvas)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {imageError ? (
+                <p className="text-[11px]" style={{ color: 'var(--accent-danger)' }}>
+                  {imageError}
+                </p>
+              ) : (
+                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {t('editor.imageHint')}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1203,7 +1368,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleCommitSave}
+              onClick={() => void handleCommitSave()}
               className="h-9 px-4 rounded-lg text-xs font-medium transition-colors whitespace-nowrap"
               style={{
                 backgroundColor: 'var(--accent-primary)',

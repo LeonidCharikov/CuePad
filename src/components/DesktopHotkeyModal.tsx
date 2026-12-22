@@ -1,13 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Contrast,
   Download,
   Gauge,
   Headphones,
+  Image as ImageIcon,
   Keyboard,
   Mic,
+  Moon,
+  Palette,
+  Play,
   Radio,
   RefreshCw,
+  Scissors,
+  Star,
+  Sun,
   Terminal,
   Usb,
   Volume2,
@@ -18,6 +26,8 @@ import type {
   AudioOutputDevice,
   GlobalHotkeyBridgeStatus,
   HardwareDeviceSummary,
+  PadVisualStyle,
+  ThemeMode,
 } from '../types/soundpad';
 import { formatHotkeyDisplay, keyboardEventToAccelerator } from '../utils/audioMath';
 import { audioEngine } from '../services/audioEngine';
@@ -26,7 +36,7 @@ import { hardwareInputService } from '../services/hardwareInputService';
 import { updaterService, type UpdaterState } from '../services/updaterService';
 import { useI18n } from '../i18n/I18nContext';
 
-export type DesktopModalTab = 'audio' | 'hotkeys' | 'hardware' | 'updates';
+export type DesktopModalTab = 'appearance' | 'audio' | 'hotkeys' | 'hardware' | 'updates';
 
 interface DesktopHotkeyModalProps {
   settings: AppSettings;
@@ -45,7 +55,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
   bridgeStatus,
   hardwareStatus,
   updaterState,
-  initialTab = 'audio',
+  initialTab = 'appearance',
   soundCount,
   onUpdateSettings,
   onBatchNormalizeLufs,
@@ -168,6 +178,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
         >
           {(
             [
+              { id: 'appearance', label: t('settings.tab.appearance') },
               { id: 'audio', label: t('settings.tab.audio') },
               { id: 'hotkeys', label: t('settings.tab.hotkeys') },
               { id: 'hardware', label: t('settings.tab.hardware') },
@@ -193,6 +204,211 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
 
         {/* Tab Viewport */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {activeTab === 'appearance' && (
+            <>
+              <section className="space-y-3.5">
+                <div>
+                  <h3 className="text-xs font-semibold flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
+                    {t('settings.appearanceHeading')}
+                  </h3>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    {t('settings.appearanceDesc')}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {(
+                    [
+                      {
+                        id: 'waveform' as PadVisualStyle,
+                        title: t('settings.style.waveform.title'),
+                        desc: t('settings.style.waveform.desc'),
+                      },
+                      {
+                        id: 'cover-controls' as PadVisualStyle,
+                        title: t('settings.style.coverControls.title'),
+                        desc: t('settings.style.coverControls.desc'),
+                      },
+                      {
+                        id: 'cover-hover' as PadVisualStyle,
+                        title: t('settings.style.coverHover.title'),
+                        desc: t('settings.style.coverHover.desc'),
+                      },
+                    ] as const
+                  ).map((option) => {
+                    const selected = settings.padVisualStyle === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ padVisualStyle: option.id })}
+                        className="text-left rounded-xl border p-3 flex flex-col gap-2.5 transition-colors"
+                        style={{
+                          backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                          borderColor: selected ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                        }}
+                      >
+                        {/* Live Schematic Mini-Preview */}
+                        <div
+                          className="w-full h-24 rounded-lg border overflow-hidden flex flex-col justify-between p-2"
+                          style={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                        >
+                          {option.id === 'waveform' && (
+                            <>
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className="h-2 w-14 rounded-sm"
+                                  style={{ backgroundColor: 'var(--text-muted)' }}
+                                />
+                                <span
+                                  className="h-3.5 px-1 rounded text-[8px] font-mono flex items-center"
+                                  style={{
+                                    backgroundColor: 'var(--keycap-bg)',
+                                    color: 'var(--text-muted)',
+                                  }}
+                                >
+                                  F1
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-center gap-0.5 h-7 px-1 rounded" style={{ backgroundColor: 'var(--bg-canvas)' }}>
+                                {[35, 70, 50, 90, 60, 80, 40, 75, 45, 65, 30].map((h, i) => (
+                                  <span
+                                    key={i}
+                                    className="w-1 rounded-full"
+                                    style={{
+                                      height: `${h}%`,
+                                      backgroundColor: i < 5 ? 'var(--accent-primary)' : 'var(--wave-idle)',
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                              <div className="flex items-center justify-between" style={{ color: 'var(--text-muted)' }}>
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span className="h-1 flex-1 mx-2 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+                                <div className="flex items-center gap-1">
+                                  <Star className="w-2.5 h-2.5" />
+                                  <Scissors className="w-2.5 h-2.5" />
+                                </div>
+                              </div>
+                            </>
+                          )}
+
+                          {option.id === 'cover-controls' && (
+                            <>
+                              <div
+                                className="flex-1 rounded-md flex items-center justify-center relative overflow-hidden"
+                                style={{ backgroundColor: 'var(--bg-elevated)' }}
+                              >
+                                <ImageIcon className="w-5 h-5 opacity-55" style={{ color: 'var(--accent-primary)' }} />
+                                <span
+                                  className="absolute bottom-1 left-1.5 h-1.5 w-12 rounded-sm"
+                                  style={{ backgroundColor: 'var(--text-secondary)' }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between pt-1.5" style={{ color: 'var(--text-muted)' }}>
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span className="h-1 flex-1 mx-1.5 rounded-full" style={{ backgroundColor: 'var(--border-strong)' }} />
+                                <div className="flex items-center gap-1">
+                                  <Star className="w-2.5 h-2.5" />
+                                  <Scissors className="w-2.5 h-2.5" />
+                                </div>
+                              </div>
+                            </>
+                          )}
+
+                          {option.id === 'cover-hover' && (
+                            <div
+                              className="w-full h-full rounded-md relative overflow-hidden flex items-center justify-center"
+                              style={{ backgroundColor: 'var(--bg-elevated)' }}
+                            >
+                              <ImageIcon className="w-7 h-7 opacity-25" style={{ color: 'var(--text-muted)' }} />
+                              <div
+                                className="absolute inset-0 flex flex-col justify-between p-1.5"
+                                style={{ backgroundColor: 'rgba(10,12,16,0.45)' }}
+                              >
+                                <div className="flex justify-end">
+                                  <Star className="w-2.5 h-2.5 text-amber-400 fill-current" />
+                                </div>
+                                <div className="flex justify-center">
+                                  <span className="w-6 h-6 rounded-full bg-white text-black flex items-center justify-center">
+                                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-white/80">
+                                  <span className="h-1 w-10 rounded-full bg-white/50" />
+                                  <Scissors className="w-2.5 h-2.5" />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-semibold">{option.title}</span>
+                            {selected && (
+                              <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                            )}
+                          </div>
+                          <p className="text-[11px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                            {option.desc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {t('settings.tipImages')}
+                </p>
+              </section>
+
+              <hr style={{ borderColor: 'var(--border-subtle)' }} />
+
+              <section className="space-y-3">
+                <div>
+                  <h3 className="text-xs font-semibold">{t('settings.themeHeading')}</h3>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    {t('settings.themeDesc')}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      { id: 'dark' as ThemeMode, label: t('header.theme.dark'), Icon: Moon },
+                      { id: 'oled' as ThemeMode, label: t('header.theme.oled'), Icon: Contrast },
+                      { id: 'light' as ThemeMode, label: t('header.theme.light'), Icon: Sun },
+                    ] as const
+                  ).map(({ id, label, Icon }) => {
+                    const active = settings.theme === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ theme: id })}
+                        className="h-9 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                          borderColor: active ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                          color: active ? 'var(--accent-primary)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          )}
+
           {activeTab === 'audio' && (
             <>
               {/* Audio Output Routing */}
