@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Contrast,
   Download,
@@ -19,18 +20,25 @@ import {
   Terminal,
   Usb,
   Volume2,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
   AppSettings,
+  AudioInputDevice,
   AudioOutputDevice,
   GlobalHotkeyBridgeStatus,
   HardwareDeviceSummary,
+  MicPassthroughStatus,
   PadVisualStyle,
   ThemeMode,
 } from '../types/soundpad';
 import { formatHotkeyDisplay, keyboardEventToAccelerator } from '../utils/audioMath';
-import { audioEngine } from '../services/audioEngine';
+import {
+  audioEngine,
+  isVirtualCableInputLabel,
+  isVirtualCableOutputLabel,
+} from '../services/audioEngine';
 import { globalHotkeyBridge } from '../services/globalHotkeyService';
 import { hardwareInputService } from '../services/hardwareInputService';
 import { updaterService, type UpdaterState } from '../services/updaterService';
@@ -43,6 +51,7 @@ interface DesktopHotkeyModalProps {
   bridgeStatus: GlobalHotkeyBridgeStatus;
   hardwareStatus: HardwareDeviceSummary;
   updaterState: UpdaterState;
+  micStatus: MicPassthroughStatus;
   initialTab?: DesktopModalTab;
   soundCount: number;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
@@ -55,6 +64,7 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
   bridgeStatus,
   hardwareStatus,
   updaterState,
+  micStatus,
   initialTab = 'appearance',
   soundCount,
   onUpdateSettings,
@@ -66,22 +76,129 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
   const [devices, setDevices] = useState<AudioOutputDevice[]>([
     { deviceId: 'default', label: t('settings.defaultOutput') },
   ]);
+  const [inputDevices, setInputDevices] = useState<AudioInputDevice[]>([
+    { deviceId: 'default', label: t('settings.defaultMic') },
+  ]);
   const [recordingKeyFor, setRecordingKeyFor] = useState<'stop' | 'ptt' | null>(null);
   const [wsUrl, setWsUrl] = useState(settings.companionWsUrl);
   const [hardwareNotice, setHardwareNotice] = useState<string | null>(null);
+  const [autoSetupNotice, setAutoSetupNotice] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const micMeterRef = useRef<HTMLDivElement | null>(null);
 
   const supportsRouting = audioEngine.supportsOutputRouting();
 
-  const refreshDevices = async () => {
-    const list = await audioEngine.listOutputDevices();
-    setDevices(list);
+  const refreshDevices = async (unlockLabels = false) => {
+    if (unlockLabels) {
+      await audioEngine.unlockDeviceLabels();
+    }
+    const [outList, inList] = await Promise.all([
+      audioEngine.listOutputDevices(),
+      audioEngine.listInputDevices(),
+    ]);
+    setDevices(outList);
+    setInputDevices(inList);
   };
 
   useEffect(() => {
-    void refreshDevices();
+    void refreshDevices(false);
   }, []);
+
+  // Live ref-driven Mic VU meter inside Audio tab (zero React re-renders)
+  useEffect(() => {
+    const bar = micMeterRef.current;
+    if (activeTab !== 'audio' || !micStatus.active) {
+      if (bar) bar.style.transform = 'scaleX(0)';
+      return;
+    }
+    let rafId = 0;
+    const loop = () => {
+      const level = audioEngine.getMicLevel();
+      const el = micMeterRef.current;
+      if (el) {
+        el.style.transform = `scaleX(${Math.max(0, Math.min(1, level))})`;
+        el.style.backgroundColor =
+          level > 0.85 ? 'var(--accent-warn)' : 'var(--accent-playing)';
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeTab, micStatus.active]);
+
+  const detectedCableOutput = useMemo(
+    () => devices.find((d) => isVirtualCableOutputLabel(d.label)) ?? null,
+    [devices]
+  );
+
+  const selectedOutputDevice = useMemo(
+    () => devices.find((d) => d.deviceId === settings.outputDeviceId) ?? null,
+    [devices, settings.outputDeviceId]
+  );
+
+  const selectedInputDevice = useMemo(
+    () => inputDevices.find((d) => d.deviceId === settings.micInputDeviceId) ?? null,
+    [inputDevices, settings.micInputDeviceId]
+  );
+
+  const labelsHidden = useMemo(
+    () =>
+      devices.length > 0 &&
+      devices.every(
+        (d) => d.label === 'System Default Output' || /^Audio Output \d+$/.test(d.label)
+      ),
+    [devices]
+  );
+
+  const outputIsVirtualCable = Boolean(
+    selectedOutputDevice && isVirtualCableOutputLabel(selectedOutputDevice.label)
+  );
+
+  const inputIsVirtualLoopback = Boolean(
+    selectedInputDevice && isVirtualCableInputLabel(selectedInputDevice.label)
+  );
+
+  const handleOneClickDiscordSetup = async () => {
+    setAutoSetupNotice(null);
+    await audioEngine.unlockDeviceLabels();
+    const [outList, inList] = await Promise.all([
+      audioEngine.listOutputDevices(),
+      audioEngine.listInputDevices(),
+    ]);
+    setDevices(outList);
+    setInputDevices(inList);
+
+    const cable = outList.find((d) => isVirtualCableOutputLabel(d.label));
+    if (!cable) return;
+
+    const physicalMic =
+      inList.find(
+        (d) =>
+          d.deviceId !== 'default' &&
+          d.deviceId !== 'communications' &&
+          !isVirtualCableInputLabel(d.label)
+      ) ??
+      inList.find((d) => !isVirtualCableInputLabel(d.label)) ??
+      { deviceId: 'default', label: t('settings.defaultMic') };
+
+    const headphoneMonitor =
+      outList.find(
+        (d) => d.deviceId === 'default' && !isVirtualCableOutputLabel(d.label)
+      ) ??
+      outList.find((d) => !isVirtualCableOutputLabel(d.label)) ??
+      { deviceId: 'default', label: t('settings.defaultOutput') };
+
+    onUpdateSettings({
+      outputDeviceId: cable.deviceId,
+      enableMonitor: true,
+      monitorDeviceId: headphoneMonitor.deviceId,
+      micPassthroughEnabled: true,
+      micInputDeviceId: physicalMic.deviceId,
+    });
+
+    setAutoSetupNotice(t('settings.autoSetupDone', { cable: cable.label }));
+  };
 
   useEffect(() => {
     if (!recordingKeyFor) return;
@@ -423,15 +540,30 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                       {t('settings.audioDesc')}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void refreshDevices()}
-                    className="h-7 px-2.5 rounded-md border text-xs flex items-center gap-1.5 hover:bg-[var(--bg-hover)] whitespace-nowrap"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    {t('common.refresh')}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {labelsHidden && (
+                      <button
+                        type="button"
+                        onClick={() => void refreshDevices(true)}
+                        className="h-7 px-2.5 rounded-md border text-xs flex items-center gap-1.5 hover:bg-[var(--bg-hover)] whitespace-nowrap"
+                        style={{
+                          borderColor: 'var(--accent-primary)',
+                          color: 'var(--accent-primary)',
+                        }}
+                      >
+                        {t('settings.unlockDevices')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void refreshDevices(false)}
+                      className="h-7 px-2.5 rounded-md border text-xs flex items-center gap-1.5 hover:bg-[var(--bg-hover)] whitespace-nowrap"
+                      style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      {t('common.refresh')}
+                    </button>
+                  </div>
                 </div>
 
                 {!supportsRouting && (
@@ -500,6 +632,234 @@ export const DesktopHotkeyModal: React.FC<DesktopHotkeyModalProps> = ({
                     </select>
                   </div>
                 </div>
+              </section>
+
+              <hr style={{ borderColor: 'var(--border-subtle)' }} />
+
+              {/* Built-in Discord & Game Voice Chat Mixer (Mic Passthrough) */}
+              <section className="space-y-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-semibold flex items-center gap-1.5">
+                      <Mic className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                      {t('settings.micMixerHeading')}
+                    </h3>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      {t('settings.micMixerDesc')}
+                    </p>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={settings.micPassthroughEnabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        onUpdateSettings({ micPassthroughEnabled: checked });
+                        if (checked) {
+                          void refreshDevices(false);
+                        }
+                      }}
+                      className="accent-[var(--accent-primary)] w-4 h-4"
+                    />
+                    <span>{t('common.enabled')}</span>
+                  </label>
+                </div>
+
+                {/* VB-Cable Detection & 1-Click Auto-Setup Banner */}
+                <div
+                  className="p-3.5 rounded-lg border space-y-2.5 text-xs"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    borderColor: detectedCableOutput
+                      ? 'var(--accent-playing)'
+                      : 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="font-medium flex items-center gap-1.5"
+                      style={{
+                        color: detectedCableOutput
+                          ? 'var(--accent-playing)'
+                          : 'var(--text-primary)',
+                      }}
+                    >
+                      {detectedCableOutput ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <AlertTriangle
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: 'var(--accent-warn)' }}
+                        />
+                      )}
+                      <span>
+                        {detectedCableOutput
+                          ? t('settings.cableDetected', { name: detectedCableOutput.label })
+                          : t('settings.cableMissing')}
+                      </span>
+                    </span>
+
+                    {detectedCableOutput && (
+                      <button
+                        type="button"
+                        onClick={() => void handleOneClickDiscordSetup()}
+                        className="h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                        style={{
+                          backgroundColor: 'var(--accent-primary)',
+                          color: 'var(--accent-primary-fg)',
+                        }}
+                      >
+                        <Wand2 className="w-3 h-3" />
+                        {t('settings.autoSetupBtn')}
+                      </button>
+                    )}
+                  </div>
+
+                  {!detectedCableOutput && (
+                    <div
+                      className="space-y-1 text-[11px] leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <p>{t('settings.cableGuideStep1')}</p>
+                      <p>{t('settings.cableGuideStep2')}</p>
+                      <p>{t('settings.cableGuideStep3')}</p>
+                    </div>
+                  )}
+
+                  {autoSetupNotice && (
+                    <p className="text-[11px] leading-relaxed" style={{ color: 'var(--accent-playing)' }}>
+                      {autoSetupNotice}
+                    </p>
+                  )}
+                </div>
+
+                {/* Real Microphone Picker & Gain Controls */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      className="block text-[11px] font-medium mb-1"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {t('settings.micInputLabel')}
+                    </label>
+                    <select
+                      value={settings.micInputDeviceId}
+                      onChange={(e) => onUpdateSettings({ micInputDeviceId: e.target.value })}
+                      disabled={!settings.micPassthroughEnabled}
+                      className="w-full h-9 px-2.5 text-xs rounded-lg border outline-none disabled:opacity-50"
+                      style={{
+                        backgroundColor: 'var(--bg-canvas)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {inputDevices.map((d) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                        {t('settings.micGainLabel')}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {Math.round(settings.micVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      disabled={!settings.micPassthroughEnabled}
+                      value={settings.micVolume}
+                      onChange={(e) =>
+                        onUpdateSettings({ micVolume: parseFloat(e.target.value) })
+                      }
+                      className="studio-slider w-full mt-2 disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label
+                    className="flex items-center gap-2 text-xs cursor-pointer select-none"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!settings.micPassthroughEnabled}
+                      checked={settings.micNoiseSuppression}
+                      onChange={(e) =>
+                        onUpdateSettings({ micNoiseSuppression: e.target.checked })
+                      }
+                      className="accent-[var(--accent-primary)]"
+                    />
+                    <span>{t('settings.micNoiseCancel')}</span>
+                  </label>
+
+                  {/* Live Mic VU Meter */}
+                  {settings.micPassthroughEnabled && (
+                    <div className="flex items-center gap-2 min-w-[160px] flex-1 max-w-[220px]">
+                      <span
+                        className="text-[11px] whitespace-nowrap"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {t('settings.micLevelLabel')}
+                      </span>
+                      <div
+                        className="flex-1 h-1.5 rounded-full overflow-hidden"
+                        style={{ backgroundColor: 'var(--bg-elevated)' }}
+                      >
+                        <div
+                          ref={micMeterRef}
+                          className="h-full origin-left will-change-transform"
+                          style={{
+                            transform: 'scaleX(0)',
+                            backgroundColor: 'var(--accent-playing)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Feedback / Loopback Safety Warnings */}
+                {settings.micPassthroughEnabled && inputIsVirtualLoopback && (
+                  <p className="text-xs flex items-start gap-1.5" style={{ color: 'var(--accent-danger)' }}>
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{t('settings.micLoopWarning')}</span>
+                  </p>
+                )}
+
+                {settings.micPassthroughEnabled && !outputIsVirtualCable && (
+                  <p className="text-xs flex items-start gap-1.5" style={{ color: 'var(--accent-warn)' }}>
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{t('settings.micEchoWarning')}</span>
+                  </p>
+                )}
+
+                {micStatus.error && (
+                  <p className="text-xs" style={{ color: 'var(--accent-danger)' }}>
+                    {micStatus.error}
+                  </p>
+                )}
+
+                {micStatus.active && outputIsVirtualCable && !inputIsVirtualLoopback && (
+                  <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--accent-playing)' }}>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('settings.micActiveNote')}</span>
+                  </p>
+                )}
+
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {t('settings.discordHint')}
+                </p>
               </section>
 
               <hr style={{ borderColor: 'var(--border-subtle)' }} />

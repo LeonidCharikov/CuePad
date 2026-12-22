@@ -1,7 +1,9 @@
 import type {
   ActiveVoiceProgress,
+  AudioInputDevice,
   AudioOutputDevice,
   GlobalPlaybackMode,
+  MicPassthroughStatus,
   NormalizeMode,
   SoundItem,
 } from '../types/soundpad';
@@ -35,6 +37,18 @@ interface ActiveVoice {
 }
 
 type VoiceListener = (voices: ActiveVoiceProgress[]) => void;
+type MicStatusListener = (status: MicPassthroughStatus) => void;
+
+const VIRTUAL_CABLE_OUT_RE = /(cable input|vb-audio|voicemeeter input|blackhole|virtual audio)/i;
+const VIRTUAL_CABLE_IN_RE = /(cable output|vb-audio|voicemeeter out|blackhole)/i;
+
+export function isVirtualCableOutputLabel(label: string): boolean {
+  return VIRTUAL_CABLE_OUT_RE.test(label);
+}
+
+export function isVirtualCableInputLabel(label: string): boolean {
+  return VIRTUAL_CABLE_IN_RE.test(label);
+}
 
 class CuePadAudioEngine {
   private ctx: SinkAwareAudioContext | null = null;
@@ -49,8 +63,26 @@ class CuePadAudioEngine {
   private readonly maxCacheEntries = 48;
   private activeVoices = new Map<string, ActiveVoice>();
   private listeners = new Set<VoiceListener>();
+  private micListeners = new Set<MicStatusListener>();
   private rafId: number | null = null;
   private lastEmitMs = 0;
+
+  // Mic Passthrough Mixer state (routed ONLY into Primary Output, never Local Monitor)
+  private micStream: MediaStream | null = null;
+  private micSource: MediaStreamAudioSourceNode | null = null;
+  private micGainNode: GainNode | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private micScratch: Uint8Array<ArrayBuffer> | null = null;
+  private micEnabled = false;
+  private micInputDeviceId = 'default';
+  private micVolume = 1.0;
+  private micNoiseSuppression = false;
+  private micConfigToken = 0;
+  private micStatus: MicPassthroughStatus = {
+    active: false,
+    deviceLabel: null,
+    error: null,
+  };
 
   private masterVolume = 1.0;
   private muted = false;
@@ -64,7 +96,7 @@ class CuePadAudioEngine {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx() as SinkAwareAudioContext;
+      this.ctx = new AudioCtx({ latencyHint: 'interactive' }) as SinkAwareAudioContext;
       this.masterGain = this.ctx.createGain();
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
@@ -94,7 +126,7 @@ class CuePadAudioEngine {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.monitorCtx = new AudioCtx() as SinkAwareAudioContext;
+      this.monitorCtx = new AudioCtx({ latencyHint: 'interactive' }) as SinkAwareAudioContext;
       this.monitorGain = this.monitorCtx.createGain();
       this.monitorGain.gain.value = this.muted ? 0 : this.masterVolume;
       this.monitorGain.connect(this.monitorCtx.destination);
@@ -149,6 +181,229 @@ class CuePadAudioEngine {
     } catch {
       return [{ deviceId: 'default', label: 'System Default Output' }];
     }
+  }
+
+  public async listInputDevices(): Promise<AudioInputDevice[]> {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+      return [{ deviceId: 'default', label: 'System Default Microphone' }];
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices
+        .filter((d) => d.kind === 'audioinput')
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label:
+            d.label ||
+            (d.deviceId === 'default' ? 'System Default Microphone' : `Microphone ${idx + 1}`),
+        }));
+
+      if (inputs.length === 0) {
+        return [{ deviceId: 'default', label: 'System Default Microphone' }];
+      }
+      return inputs;
+    } catch {
+      return [{ deviceId: 'default', label: 'System Default Microphone' }];
+    }
+  }
+
+  /**
+   * Requests microphone permission briefly so WebView2/Chromium exposes real device names
+   * (e.g. "CABLE Input (VB-Audio Virtual Cable)" and your physical microphone).
+   */
+  public async unlockDeviceLabels(): Promise<boolean> {
+    if (!navigator.mediaDevices?.getUserMedia) return false;
+    try {
+      const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      tempStream.getTracks().forEach((t) => t.stop());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public getMicStatus(): MicPassthroughStatus {
+    return this.micStatus;
+  }
+
+  public subscribeMicStatus(listener: MicStatusListener): () => void {
+    this.micListeners.add(listener);
+    listener(this.micStatus);
+    return () => {
+      this.micListeners.delete(listener);
+    };
+  }
+
+  private emitMicStatus(next: MicPassthroughStatus): void {
+    this.micStatus = next;
+    for (const listener of this.micListeners) {
+      listener(this.micStatus);
+    }
+  }
+
+  public stopMicPassthrough(): void {
+    this.micConfigToken++;
+    this.micEnabled = false;
+    this.teardownMicNodes();
+    this.emitMicStatus({ active: false, deviceLabel: null, error: null });
+  }
+
+  private teardownMicNodes(): void {
+    try {
+      this.micSource?.disconnect();
+      this.micGainNode?.disconnect();
+      this.micAnalyser?.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    this.micSource = null;
+    this.micGainNode = null;
+    this.micAnalyser = null;
+
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((track) => track.stop());
+      this.micStream = null;
+    }
+  }
+
+  /**
+   * Configures the built-in Mic Passthrough Mixer.
+   * Mixes the user's real microphone ONLY into Primary Output (this.ctx -> e.g. VB-Cable Input),
+   * never into Local Monitor headphones, so teammates hear Voice + Soundboard with zero self-echo.
+   */
+  public async configureMicPassthrough(options: {
+    enabled: boolean;
+    deviceId: string;
+    volume: number;
+    noiseSuppression: boolean;
+  }): Promise<MicPassthroughStatus> {
+    const clampedVol = clamp(options.volume, 0, 2.0);
+    const needsRestart =
+      options.enabled &&
+      (!this.micStream ||
+        !this.micEnabled ||
+        options.deviceId !== this.micInputDeviceId ||
+        options.noiseSuppression !== this.micNoiseSuppression);
+
+    this.micVolume = clampedVol;
+    this.micInputDeviceId = options.deviceId || 'default';
+    this.micNoiseSuppression = options.noiseSuppression;
+
+    if (!options.enabled) {
+      this.stopMicPassthrough();
+      return this.micStatus;
+    }
+
+    if (!needsRestart && this.micGainNode && this.ctx) {
+      this.micGainNode.gain.setTargetAtTime(clampedVol, this.ctx.currentTime, 0.015);
+      return this.micStatus;
+    }
+
+    const token = ++this.micConfigToken;
+    this.micEnabled = true;
+    this.teardownMicNodes();
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      const errStatus: MicPassthroughStatus = {
+        active: false,
+        deviceLabel: null,
+        error: 'Microphone capture is unavailable in this environment.',
+      };
+      this.emitMicStatus(errStatus);
+      return errStatus;
+    }
+
+    try {
+      const audioConstraints: MediaTrackConstraints = {
+        echoCancellation: options.noiseSuppression,
+        noiseSuppression: options.noiseSuppression,
+        autoGainControl: false,
+      };
+      if (this.micInputDeviceId && this.micInputDeviceId !== 'default') {
+        audioConstraints.deviceId = { exact: this.micInputDeviceId };
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: false,
+      });
+
+      if (token !== this.micConfigToken) {
+        stream.getTracks().forEach((t) => t.stop());
+        return this.micStatus;
+      }
+
+      const ctx = this.ensureContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const gain = ctx.createGain();
+      gain.gain.value = clampedVol;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+
+      source.connect(gain);
+      gain.connect(analyser);
+      // Connect directly to Primary Output destination (bypasses soundboard mute & never hits monitorCtx)
+      analyser.connect(ctx.destination);
+
+      this.micStream = stream;
+      this.micSource = source;
+      this.micGainNode = gain;
+      this.micAnalyser = analyser;
+
+      const track = stream.getAudioTracks()[0];
+      if (track) {
+        track.onended = () => {
+          if (token === this.micConfigToken && this.micEnabled) {
+            this.teardownMicNodes();
+            this.emitMicStatus({
+              active: false,
+              deviceLabel: null,
+              error: 'Microphone stream disconnected.',
+            });
+          }
+        };
+      }
+
+      const okStatus: MicPassthroughStatus = {
+        active: true,
+        deviceLabel: track?.label || 'Microphone',
+        error: null,
+      };
+      this.emitMicStatus(okStatus);
+      return okStatus;
+    } catch (err) {
+      if (token !== this.micConfigToken) return this.micStatus;
+      this.micEnabled = false;
+      this.teardownMicNodes();
+      const errStatus: MicPassthroughStatus = {
+        active: false,
+        deviceLabel: null,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Microphone permission was denied or device could not be opened.',
+      };
+      this.emitMicStatus(errStatus);
+      return errStatus;
+    }
+  }
+
+  public getMicLevel(): number {
+    if (!this.micAnalyser || !this.micStatus.active) return 0;
+    const binCount = this.micAnalyser.frequencyBinCount;
+    if (!this.micScratch || this.micScratch.length !== binCount) {
+      this.micScratch = new Uint8Array(new ArrayBuffer(binCount));
+    }
+    this.micAnalyser.getByteTimeDomainData(this.micScratch);
+    let sumSq = 0;
+    for (let i = 0; i < binCount; i++) {
+      const norm = (this.micScratch[i] - 128) / 128;
+      sumSq += norm * norm;
+    }
+    const rms = Math.sqrt(sumSq / binCount);
+    return clamp(rms * 3.0, 0, 1);
   }
 
   public configure(options: {

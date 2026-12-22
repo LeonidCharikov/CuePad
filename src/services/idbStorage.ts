@@ -31,6 +31,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pttReleaseDelayMs: 180,
   targetLufs: -14,
   midiLedFeedback: true,
+  micPassthroughEnabled: false,
+  micInputDeviceId: 'default',
+  micVolume: 1.0,
+  micNoiseSuppression: false,
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;

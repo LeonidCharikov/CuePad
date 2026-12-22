@@ -1,10 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { Mic, Radio, Square, Usb, Volume2, VolumeX } from 'lucide-react';
+import { Mic, MicOff, Radio, Square, Usb, Volume2, VolumeX } from 'lucide-react';
 import type {
   ActiveVoiceProgress,
   AppSettings,
   GlobalHotkeyBridgeStatus,
   HardwareDeviceSummary,
+  MicPassthroughStatus,
 } from '../types/soundpad';
 import { formatHotkeyDisplay } from '../utils/audioMath';
 import { audioEngine } from '../services/audioEngine';
@@ -15,6 +16,7 @@ interface MasterDeckProps {
   activeVoices: ActiveVoiceProgress[];
   bridgeStatus: GlobalHotkeyBridgeStatus;
   hardwareStatus: HardwareDeviceSummary;
+  micStatus: MicPassthroughStatus;
   pttHolding: boolean;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onStopAll: () => void;
@@ -26,6 +28,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
   activeVoices,
   bridgeStatus,
   hardwareStatus,
+  micStatus,
   pttHolding,
   onUpdateSettings,
   onStopAll,
@@ -139,6 +142,26 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
             {t('deck.singleVoice')}
           </button>
         </div>
+
+        {/* Quick Mic Passthrough Live Toggle when routed to virtual cable or active */}
+        {(settings.micPassthroughEnabled || settings.outputDeviceId !== 'default') && (
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSettings({ micPassthroughEnabled: !settings.micPassthroughEnabled })
+            }
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors"
+            style={{
+              backgroundColor: micStatus.active ? 'var(--accent-playing-soft)' : 'transparent',
+              borderColor: micStatus.active ? 'var(--accent-playing)' : 'var(--border-subtle)',
+              color: micStatus.active ? 'var(--accent-playing)' : 'var(--text-muted)',
+            }}
+            title={t('deck.micMixTooltip')}
+          >
+            {micStatus.active ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+            <span>{micStatus.active ? t('deck.micLive') : t('deck.micMixOff')}</span>
+          </button>
+        )}
 
         {/* Quiet Auto-PTT live state button when enabled */}
         {settings.autoPttEnabled && (

@@ -17,6 +17,7 @@ import type {
   Category,
   GlobalHotkeyBridgeStatus,
   HardwareDeviceSummary,
+  MicPassthroughStatus,
   SoundItem,
   SoundSortKey,
   ThemeMode,
@@ -90,6 +91,9 @@ export default function App() {
   );
   const [updaterState, setUpdaterState] = useState<UpdaterState>(() =>
     updaterService.getState()
+  );
+  const [micStatus, setMicStatus] = useState<MicPassthroughStatus>(() =>
+    audioEngine.getMicStatus()
   );
   const [pttHolding, setPttHolding] = useState(false);
 
@@ -208,9 +212,25 @@ export default function App() {
     saveSettings(settings);
   }, [settings]);
 
-  // Subscribe to active voices, hotkey bridge, hardware status, and desktop auto-updater
+  // Keep Mic Passthrough Mixer synced with settings
+  useEffect(() => {
+    void audioEngine.configureMicPassthrough({
+      enabled: settings.micPassthroughEnabled,
+      deviceId: settings.micInputDeviceId,
+      volume: settings.micVolume,
+      noiseSuppression: settings.micNoiseSuppression,
+    });
+  }, [
+    settings.micPassthroughEnabled,
+    settings.micInputDeviceId,
+    settings.micVolume,
+    settings.micNoiseSuppression,
+  ]);
+
+  // Subscribe to active voices, mic passthrough, hotkey bridge, hardware status, and desktop auto-updater
   useEffect(() => {
     const unsubVoices = audioEngine.subscribeVoices(setActiveVoices);
+    const unsubMic = audioEngine.subscribeMicStatus(setMicStatus);
     const unsubStatus = globalHotkeyBridge.subscribeStatus(setBridgeStatus);
     const unsubHardware = hardwareInputService.subscribeStatus(setHardwareStatus);
     const unsubUpdater = updaterService.subscribe(setUpdaterState);
@@ -218,9 +238,11 @@ export default function App() {
     void updaterService.init(true);
     return () => {
       unsubVoices();
+      unsubMic();
       unsubStatus();
       unsubHardware();
       unsubUpdater();
+      audioEngine.stopMicPassthrough();
     };
   }, []);
 
@@ -1383,10 +1405,14 @@ export default function App() {
         activeVoices={activeVoices}
         bridgeStatus={bridgeStatus}
         hardwareStatus={hardwareStatus}
+        micStatus={micStatus}
         pttHolding={pttHolding}
         onUpdateSettings={updateSettings}
         onStopAll={handleStopAll}
-        onOpenDesktopModal={() => setShowDesktopModal(true)}
+        onOpenDesktopModal={() => {
+          setDesktopModalTab('audio');
+          setShowDesktopModal(true);
+        }}
       />
 
       {/* Sound Editor & Waveform Trimmer Modal */}
@@ -1431,6 +1457,7 @@ export default function App() {
           bridgeStatus={bridgeStatus}
           hardwareStatus={hardwareStatus}
           updaterState={updaterState}
+          micStatus={micStatus}
           initialTab={desktopModalTab}
           soundCount={sounds.length}
           onUpdateSettings={updateSettings}

@@ -109,6 +109,14 @@ export interface AppSettings {
   targetLufs: number;
   /** Send LED Note-On feedback back to connected MIDI controllers */
   midiLedFeedback: boolean;
+  /** Mix user's real microphone into Primary Output (e.g. VB-Cable) alongside soundboard clips */
+  micPassthroughEnabled: boolean;
+  /** Selected physical microphone input deviceId */
+  micInputDeviceId: string;
+  /** Real microphone passthrough gain multiplier (0.0 to 2.0, default 1.0) */
+  micVolume: number;
+  /** Apply browser noise suppression / echo cancellation on passthrough mic */
+  micNoiseSuppression: boolean;
 }
 
 export interface ActiveVoiceProgress {
@@ -175,4 +183,15 @@ export interface HardwareDeviceSummary {
 export interface AudioOutputDevice {
   deviceId: string;
   label: string;
+}
+
+export interface AudioInputDevice {
+  deviceId: string;
+  label: string;
+}
+
+export interface MicPassthroughStatus {
+  active: boolean;
+  deviceLabel: string | null;
+  error: string | null;
 }

@@ -118,6 +118,9 @@ export const EN_TRANSLATIONS = {
   'deck.audioMidi': 'Audio & MIDI',
   'deck.hardwareReady': 'Hardware Ready',
   'deck.setupTooltip': 'Audio routing, Auto-PTT, MIDI & Stream Deck',
+  'deck.micLive': 'Mic Mix Live',
+  'deck.micMixOff': 'Mic Mix Off',
+  'deck.micMixTooltip': 'Toggle live microphone passthrough into Discord / Game virtual cable',
 
   // Sound Editor Modal
   'editor.title': 'Sound Editor & Audio Trimmer',
@@ -232,6 +235,33 @@ export const EN_TRANSLATIONS = {
     'Per-device output routing requires Chromium/Edge or the native CuePad desktop build.',
   'settings.primaryOutput': 'Primary Output',
   'settings.localMonitor': 'Local Monitor Output',
+  'settings.defaultMic': 'System Default Microphone',
+  'settings.unlockDevices': 'Show Device Names',
+  'settings.micMixerHeading': 'Discord & Game Voice Chat Mixer (Mic Passthrough)',
+  'settings.micMixerDesc':
+    'Mixes your real microphone with CuePad sounds into VB-Cable so Discord and games hear both your voice and effects—with zero self-echo in your headphones.',
+  'settings.cableDetected': 'Virtual cable detected: {name}',
+  'settings.cableMissing': 'No virtual audio cable detected yet',
+  'settings.autoSetupBtn': '1-Click Discord / Game Setup',
+  'settings.autoSetupDone':
+    'Configured! Primary Output -> {cable}, Monitor -> Headphones, Mic Mixer -> Active. Now select "CABLE Output" as your mic in Discord or your game.',
+  'settings.cableGuideStep1':
+    '1. Install free VB-Cable (vb-audio.com/Cable) and restart Windows once.',
+  'settings.cableGuideStep2':
+    '2. Click Refresh above, then press 1-Click Discord / Game Setup (or pick CABLE Input as Primary Output).',
+  'settings.cableGuideStep3':
+    '3. In Discord or your game, set Microphone / Input Device to "CABLE Output (VB-Audio Virtual Cable)".',
+  'settings.micInputLabel': 'Your Real Microphone',
+  'settings.micGainLabel': 'Mic Passthrough Gain',
+  'settings.micNoiseCancel': 'Built-in noise reduction / echo cancellation',
+  'settings.micLevelLabel': 'Live Mic Level',
+  'settings.micEchoWarning':
+    'Primary Output is not set to a virtual cable. Pick "CABLE Input" above so you do not hear your own voice or cause feedback.',
+  'settings.micLoopWarning':
+    'Do not select "CABLE Output" as your real microphone—that creates an audio feedback loop. Pick your physical headset or USB mic.',
+  'settings.micActiveNote': 'Live into Primary Output (never sent to Local Monitor headphones).',
+  'settings.discordHint':
+    'Tip for Discord: In Discord Voice & Video, select "CABLE Output" as Input Device and set Noise Suppression to None so sound effects are not muted by Krisp.',
   'settings.lufsHeading': 'Perceptual Loudness Normalization (EBU R128 / LUFS)',
   'settings.lufsDesc':
     'Uses K-weighted gated loudness measurement so quiet voice clips and loud sound effects play at consistent perceived volume.',
@@ -458,6 +488,9 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'deck.audioMidi': 'Звук и MIDI',
   'deck.hardwareReady': 'Контроллер',
   'deck.setupTooltip': 'Вывод звука, Авто-PTT, MIDI и Stream Deck',
+  'deck.micLive': 'Микрофон в эфире',
+  'deck.micMixOff': 'Микс микр. выкл',
+  'deck.micMixTooltip': 'Включить или отключить проброс вашего микрофона в Discord / игру',
 
   // Sound Editor Modal
   'editor.title': 'Редактор звука и обрезка',
@@ -572,6 +605,33 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
     'Выбор устройства вывода работает в Chromium/Edge или в настольной версии CuePad.',
   'settings.primaryOutput': 'Основной вывод',
   'settings.localMonitor': 'Мониторинг в наушники',
+  'settings.defaultMic': 'Системный микрофон по умолчанию',
+  'settings.unlockDevices': 'Показать названия',
+  'settings.micMixerHeading': 'Микшер для Discord и игр (проброс микрофона)',
+  'settings.micMixerDesc':
+    'Смешивает ваш реальный микрофон со звуками CuePad в VB-Cable, чтобы в Discord и играх слышали и голос, и эффекты — без эха вашего голоса в наушниках.',
+  'settings.cableDetected': 'Найден виртуальный кабель: {name}',
+  'settings.cableMissing': 'Виртуальный аудиокабель пока не найден',
+  'settings.autoSetupBtn': 'Настроить в 1 клик',
+  'settings.autoSetupDone':
+    'Готово! Вывод -> {cable}, Мониторинг -> Наушники, Микрофон -> Активен. Теперь выберите «CABLE Output» как микрофон в Discord или игре.',
+  'settings.cableGuideStep1':
+    '1. Установите бесплатный VB-Cable (vb-audio.com/Cable) и один раз перезагрузите Windows.',
+  'settings.cableGuideStep2':
+    '2. Нажмите «Обновить» выше, затем нажмите «Настроить в 1 клик» (или выберите CABLE Input как Основной вывод).',
+  'settings.cableGuideStep3':
+    '3. В Discord или в игре выберите микрофон «CABLE Output (VB-Audio Virtual Cable)».',
+  'settings.micInputLabel': 'Ваш реальный микрофон',
+  'settings.micGainLabel': 'Громкость микрофона',
+  'settings.micNoiseCancel': 'Встроенное шумоподавление и эхоподавление',
+  'settings.micLevelLabel': 'Уровень микрофона',
+  'settings.micEchoWarning':
+    'Основной вывод сейчас не направлен в виртуальный кабель. Выберите «CABLE Input» выше, чтобы не слышать собственный голос.',
+  'settings.micLoopWarning':
+    'Не выбирайте «CABLE Output» в качестве реального микрофона — это вызовет петлю эха. Выберите свой обычный микрофон или гарнитуру.',
+  'settings.micActiveNote': 'Активен в Основном выводе (в ваши наушники мониторинга не подаётся).',
+  'settings.discordHint':
+    'Совет для Discord: в настройках «Голос и видео» выберите «CABLE Output» как устройство ввода и отключите шумоподавление Krisp, чтобы оно не глушило звуки.',
   'settings.lufsHeading': 'Нормализация воспринимаемой громкости (EBU R128 / LUFS)',
   'settings.lufsDesc':
     'Использует K-взвешенное измерение громкости, чтобы тихие реплики и громкие эффекты звучали на одном уровне.',
