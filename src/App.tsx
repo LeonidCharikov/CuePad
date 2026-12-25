@@ -33,6 +33,7 @@ import {
 } from './utils/audioMath';
 import { computeLufsGainMultiplier } from './utils/lufsNormalizer';
 import { generateStarterLibrary } from './utils/starterSounds';
+import { extractAudioAndCoverFromVideo, isVideoFile } from './utils/videoToAudio';
 import {
   DEFAULT_SETTINGS,
   deleteAudioBlob,
@@ -47,7 +48,7 @@ import {
   saveSounds,
 } from './services/idbStorage';
 import { audioEngine } from './services/audioEngine';
-import { removeSoundImageBlob } from './services/imageCacheService';
+import { removeSoundImageBlob, setSoundImageBlob } from './services/imageCacheService';
 import { globalHotkeyBridge } from './services/globalHotkeyService';
 import {
   hardwareBindingsEqual,
@@ -62,6 +63,7 @@ import { MasterDeck } from './components/MasterDeck';
 import { SoundEditorModal } from './components/SoundEditorModal';
 import { SoundPackModal } from './components/SoundPackModal';
 import { DesktopHotkeyModal, type DesktopModalTab } from './components/DesktopHotkeyModal';
+import { FxRackModal } from './components/FxRackModal';
 import { MicRecorderModal } from './components/MicRecorderModal';
 import { WindowControls } from './components/WindowControls';
 import { LanguageToggle } from './components/LanguageToggle';
@@ -102,6 +104,7 @@ export default function App() {
   const [showPackModal, setShowPackModal] = useState(false);
   const [showDesktopModal, setShowDesktopModal] = useState(false);
   const [desktopModalTab, setDesktopModalTab] = useState<DesktopModalTab>('audio');
+  const [showFxModal, setShowFxModal] = useState(false);
   const [showMicModal, setShowMicModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -209,6 +212,10 @@ export default function App() {
       enableMonitor: settings.enableMonitor,
       autoNormalizeLoudness: settings.autoNormalizeLoudness,
       targetLufs: settings.targetLufs,
+      micFxPreset: settings.micFxPreset,
+      soundFxPreset: settings.soundFxPreset,
+      autoDuckingEnabled: settings.autoDuckingEnabled,
+      autoDuckingDepth: settings.autoDuckingDepth,
     });
     hardwareInputService.setLedFeedbackEnabled(settings.midiLedFeedback);
     saveSettings(settings);
@@ -477,7 +484,7 @@ export default function App() {
         return;
       }
 
-      if (editingSoundId || showPackModal || showDesktopModal || showMicModal) return;
+      if (editingSoundId || showPackModal || showDesktopModal || showFxModal || showMicModal) return;
 
       const target = e.target as HTMLElement | null;
       const isEditable =
@@ -515,6 +522,7 @@ export default function App() {
         editingSoundId ||
         showPackModal ||
         showDesktopModal ||
+        showFxModal ||
         showMicModal
       ) {
         return;
@@ -548,6 +556,7 @@ export default function App() {
     editingSoundId,
     showPackModal,
     showDesktopModal,
+    showFxModal,
     showMicModal,
     settings.stopAllHotkey,
     persistSounds,
@@ -604,6 +613,7 @@ export default function App() {
       if (files.length === 0) return;
 
       let addedAudioCount = 0;
+      let addedVideoCount = 0;
       let importedPackCount = 0;
       let failedCount = 0;
 
@@ -628,9 +638,58 @@ export default function App() {
           continue;
         }
 
+        const isExplicitAudio = file.type.startsWith('audio/');
+        const treatAsVideo = !isExplicitAudio && isVideoFile(file);
+
+        if (treatAsVideo) {
+          try {
+            const extracted = await extractAudioAndCoverFromVideo(file, (buf) =>
+              audioEngine.decodeArrayBuffer(buf)
+            );
+            const id = createId('snd');
+            await saveAudioBlob(id, extracted.audioBlob);
+            if (extracted.coverBlob) {
+              await setSoundImageBlob(id, extracted.coverBlob);
+            }
+
+            const item: SoundItem = {
+              id,
+              name: cleanAudioTitle(file.name),
+              categoryId: defaultCategoryIdForAdd,
+              tags: [],
+              hotkey: '',
+              hardwareBinding: null,
+              triggerMode: 'trigger',
+              volume: 1.0,
+              fadeIn: 0,
+              fadeOut: 0,
+              trimStart: 0,
+              trimEnd: extracted.duration,
+              duration: extracted.duration,
+              playbackRate: 1.0,
+              loop: false,
+              favorite: false,
+              hasImage: Boolean(extracted.coverBlob),
+              imageUpdatedAt: extracted.coverBlob ? Date.now() : undefined,
+              measuredLufs: extracted.lufs,
+              mimeType: 'audio/wav',
+              extension: 'wav',
+              peaks: extracted.peaks,
+              createdAt: Date.now() + addedAudioCount + addedVideoCount,
+              lastPlayedAt: null,
+              playCount: 0,
+            };
+
+            persistSounds((prev) => [...prev, item]);
+            addedVideoCount++;
+          } catch {
+            failedCount++;
+          }
+          continue;
+        }
+
         const isAudio =
-          file.type.startsWith('audio/') ||
-          /\.(mp3|wav|ogg|flac|m4a|aac|webm|opus)$/i.test(file.name);
+          isExplicitAudio || /\.(mp3|wav|ogg|flac|m4a|aac|webm|opus)$/i.test(file.name);
 
         if (!isAudio) {
           failedCount++;
@@ -663,7 +722,7 @@ export default function App() {
             mimeType: file.type || 'audio/wav',
             extension: getFileExtension(file.name, file.type),
             peaks: decoded.peaks,
-            createdAt: Date.now() + addedAudioCount,
+            createdAt: Date.now() + addedAudioCount + addedVideoCount,
             lastPlayedAt: null,
             playCount: 0,
           };
@@ -675,12 +734,15 @@ export default function App() {
         }
       }
 
-      if (addedAudioCount > 0 && importedPackCount > 0) {
+      const totalAdded = addedAudioCount + addedVideoCount;
+      if (totalAdded > 0 && importedPackCount > 0) {
         showToast(
-          t('toast.addedMixed', { audio: addedAudioCount, pack: importedPackCount })
+          t('toast.addedMixed', { audio: totalAdded, pack: importedPackCount })
         );
-      } else if (addedAudioCount > 0) {
-        showToast(t('toast.addedAudio', { count: addedAudioCount }));
+      } else if (addedVideoCount > 0 && addedAudioCount === 0) {
+        showToast(t('toast.addedVideo', { count: addedVideoCount }));
+      } else if (totalAdded > 0) {
+        showToast(t('toast.addedAudio', { count: totalAdded }));
       } else if (importedPackCount > 0) {
         showToast(t('toast.importedPack', { count: importedPackCount }));
       } else if (failedCount > 0) {
@@ -754,14 +816,44 @@ export default function App() {
 
   const handleDeleteSound = useCallback(
     (soundId: string) => {
+      const target = soundsRef.current.find((s) => s.id === soundId);
       audioEngine.stopSound(soundId);
       audioEngine.invalidateCache(soundId);
       void deleteAudioBlob(soundId);
       void removeSoundImageBlob(soundId);
+      if (target?.variations) {
+        for (const v of target.variations) {
+          audioEngine.invalidateCache(v.id);
+          void deleteAudioBlob(v.id);
+        }
+      }
       persistSounds((prev) => prev.filter((s) => s.id !== soundId));
       showToast(t('toast.deletedSound'));
     },
     [persistSounds, showToast, t]
+  );
+
+  const handleReorderSound = useCallback(
+    (draggedSoundId: string, targetSoundId: string) => {
+      if (draggedSoundId === targetSoundId) return;
+      persistSounds((prev) => {
+        const ordered = [...prev].sort(
+          (a, b) => (a.sortOrder ?? a.createdAt) - (b.sortOrder ?? b.createdAt)
+        );
+        const fromIdx = ordered.findIndex((s) => s.id === draggedSoundId);
+        const toIdx = ordered.findIndex((s) => s.id === targetSoundId);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
+
+        const [moved] = ordered.splice(fromIdx, 1);
+        ordered.splice(toIdx, 0, moved);
+        return ordered.map((item, idx) => ({
+          ...item,
+          sortOrder: idx + 1,
+        }));
+      });
+      setSortBy('order');
+    },
+    [persistSounds]
   );
 
   const handleToggleFavorite = useCallback(
@@ -937,7 +1029,7 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.webm,.cuepack,.zip"
+        accept="audio/*,video/*,.mp3,.wav,.ogg,.flac,.m4a,.webm,.mp4,.mov,.mkv,.m4v,.ogv,.cuepack,.zip"
         className="hidden"
         onChange={(e) => {
           if (e.target.files) {
@@ -1330,6 +1422,7 @@ export default function App() {
                     onStartHotkeyCapture={handleStartHotkeyCapture}
                     onTagClick={handleToggleTag}
                     onDragStartSound={handleNoopDragStart}
+                    onReorderSound={handleReorderSound}
                   />
                 ))}
               </div>
@@ -1378,6 +1471,7 @@ export default function App() {
                     onStartHotkeyCapture={handleStartHotkeyCapture}
                     onTagClick={handleToggleTag}
                     onDragStartSound={handleNoopDragStart}
+                    onReorderSound={handleReorderSound}
                   />
                 ))}
               </div>
@@ -1415,6 +1509,7 @@ export default function App() {
         pttHolding={pttHolding}
         onUpdateSettings={updateSettings}
         onStopAll={handleStopAll}
+        onOpenFxModal={() => setShowFxModal(true)}
         onOpenDesktopModal={() => {
           setDesktopModalTab('audio');
           setShowDesktopModal(true);
@@ -1470,6 +1565,21 @@ export default function App() {
           onUpdateSettings={updateSettings}
           onBatchNormalizeLufs={handleBatchNormalizeLufs}
           onClose={() => setShowDesktopModal(false)}
+        />
+      )}
+
+      {/* Live Voice & Sound FX Rack Modal */}
+      {showFxModal && (
+        <FxRackModal
+          settings={settings}
+          micStatus={micStatus}
+          onUpdateSettings={updateSettings}
+          onOpenAudioSettings={() => {
+            setShowFxModal(false);
+            setDesktopModalTab('audio');
+            setShowDesktopModal(true);
+          }}
+          onClose={() => setShowFxModal(false)}
         />
       )}
 

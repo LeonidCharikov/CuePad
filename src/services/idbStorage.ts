@@ -36,6 +36,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   micInputDeviceId: 'default',
   micVolume: 1.0,
   micNoiseSuppression: false,
+  micFxPreset: 'off',
+  soundFxPreset: 'off',
+  autoDuckingEnabled: false,
+  autoDuckingDepth: 0.35,
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;

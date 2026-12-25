@@ -1,5 +1,5 @@
-import React from 'react';
-import { Music2, Play, Repeat, Scissors, Square, Star, Volume2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Music2, Play, Repeat, Scissors, Shuffle, Square, Star, Volume2 } from 'lucide-react';
 import type { PadVisualStyle, SoundItem } from '../types/soundpad';
 import { formatDuration, formatHotkeyDisplay, getEffectiveDuration } from '../utils/audioMath';
 import { MiniWaveform } from './MiniWaveform';
@@ -21,6 +21,7 @@ interface SoundPadCardProps {
   onStartHotkeyCapture: (soundId: string) => void;
   onTagClick: (tag: string) => void;
   onDragStartSound: (soundId: string) => void;
+  onReorderSound: (draggedSoundId: string, targetSoundId: string) => void;
 }
 
 export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
@@ -39,8 +40,10 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
     onStartHotkeyCapture,
     onTagClick,
     onDragStartSound,
+    onReorderSound,
   }) => {
     const { t } = useI18n();
+    const [isDragOver, setIsDragOver] = useState(false);
     const isCoverMode = visualStyle !== 'waveform';
     const imageUrl = useSoundImageUrl(
       sound.id,
@@ -53,6 +56,32 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
     const hasFade = sound.fadeIn > 0 || sound.fadeOut > 0;
     const isHoldMode = sound.triggerMode === 'hold';
     const isToggleMode = sound.triggerMode === 'toggle';
+    const variationCount = sound.variations?.length ?? 0;
+    const hasCustomFx = Boolean(sound.fxPreset && sound.fxPreset !== 'off');
+
+    const dragTargetProps = {
+      onDragOver: (e: React.DragEvent) => {
+        if (e.dataTransfer.types.includes('text/cuepad-sound-id')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (!isDragOver) setIsDragOver(true);
+        }
+      },
+      onDragLeave: (e: React.DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsDragOver(false);
+        }
+      },
+      onDrop: (e: React.DragEvent) => {
+        const draggedId = e.dataTransfer.getData('text/cuepad-sound-id');
+        setIsDragOver(false);
+        if (draggedId && draggedId !== sound.id) {
+          e.preventDefault();
+          e.stopPropagation();
+          onReorderSound(draggedId, sound.id);
+        }
+      },
+    };
 
     const triggerButtonProps = isHoldMode
       ? {
@@ -80,10 +109,16 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
             e.dataTransfer.effectAllowed = 'move';
             onDragStartSound(sound.id);
           }}
+          {...dragTargetProps}
           className="group relative aspect-square rounded-xl border overflow-hidden select-none transition-colors duration-150"
           style={{
             backgroundColor: 'var(--bg-surface)',
-            borderColor: isPlaying ? 'var(--accent-playing)' : 'var(--border-subtle)',
+            borderColor: isDragOver
+              ? 'var(--accent-primary)'
+              : isPlaying
+              ? 'var(--accent-playing)'
+              : 'var(--border-subtle)',
+            boxShadow: isDragOver ? 'inset 0 0 0 1px var(--accent-primary)' : undefined,
           }}
         >
           {/* Full-bleed Cover Image or Studio Fallback */}
@@ -136,6 +171,13 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                 </>
               )}
               {sound.loop && <Repeat className="w-2.5 h-2.5 shrink-0" />}
+              {variationCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 shrink-0">
+                  <Shuffle className="w-2.5 h-2.5" />
+                  <span>{variationCount + 1}</span>
+                </span>
+              )}
+              {hasCustomFx && <span className="shrink-0">FX</span>}
             </div>
           </div>
 
@@ -307,10 +349,16 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
             e.dataTransfer.effectAllowed = 'move';
             onDragStartSound(sound.id);
           }}
+          {...dragTargetProps}
           className="group relative flex flex-col rounded-xl border overflow-hidden transition-colors duration-150 select-none"
           style={{
             backgroundColor: isPlaying ? 'var(--bg-elevated)' : 'var(--bg-surface)',
-            borderColor: isPlaying ? 'var(--accent-playing)' : 'var(--border-subtle)',
+            borderColor: isDragOver
+              ? 'var(--accent-primary)'
+              : isPlaying
+              ? 'var(--accent-playing)'
+              : 'var(--border-subtle)',
+            boxShadow: isDragOver ? 'inset 0 0 0 1px var(--accent-primary)' : undefined,
           }}
         >
           {/* Clickable / Holdable Square Cover Image */}
@@ -373,6 +421,21 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                     </>
                   )}
                   {sound.loop && <Repeat className="w-2.5 h-2.5 shrink-0 inline" />}
+                  {variationCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-0.5 shrink-0 font-mono">
+                        <Shuffle className="w-2.5 h-2.5" />
+                        <span>{variationCount + 1}</span>
+                      </span>
+                    </>
+                  )}
+                  {hasCustomFx && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono shrink-0">FX</span>
+                    </>
+                  )}
                 </div>
               </div>
             </button>
@@ -537,10 +600,16 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
           e.dataTransfer.effectAllowed = 'move';
           onDragStartSound(sound.id);
         }}
+        {...dragTargetProps}
         className="group relative flex flex-col justify-between rounded-xl border p-4 transition-colors duration-150 select-none"
         style={{
           backgroundColor: isPlaying ? 'var(--bg-elevated)' : 'var(--bg-surface)',
-          borderColor: isPlaying ? 'var(--accent-playing)' : 'var(--border-subtle)',
+          borderColor: isDragOver
+            ? 'var(--accent-primary)'
+            : isPlaying
+            ? 'var(--accent-playing)'
+            : 'var(--border-subtle)',
+          boxShadow: isDragOver ? 'inset 0 0 0 1px var(--accent-primary)' : undefined,
         }}
       >
         {/* Top Row: Title + Hotkey Keycap */}
@@ -593,6 +662,26 @@ export const SoundPadCard: React.FC<SoundPadCardProps> = React.memo(
                 <>
                   <span aria-hidden="true">·</span>
                   <Repeat className="w-3 h-3 shrink-0 inline" />
+                </>
+              )}
+              {variationCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className="inline-flex items-center gap-0.5 font-mono shrink-0"
+                    style={{ color: 'var(--accent-primary)' }}
+                  >
+                    <Shuffle className="w-2.5 h-2.5" />
+                    <span>{variationCount + 1}</span>
+                  </span>
+                </>
+              )}
+              {hasCustomFx && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono shrink-0" style={{ color: 'var(--accent-primary)' }}>
+                    FX
+                  </span>
                 </>
               )}
             </div>

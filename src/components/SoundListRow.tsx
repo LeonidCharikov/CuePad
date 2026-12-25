@@ -1,5 +1,5 @@
-import React from 'react';
-import { Music2, Play, Repeat, Scissors, Square, Star } from 'lucide-react';
+import React, { useState } from 'react';
+import { Music2, Play, Repeat, Scissors, Shuffle, Square, Star } from 'lucide-react';
 import type { PadVisualStyle, SoundItem } from '../types/soundpad';
 import { formatDuration, formatHotkeyDisplay, getEffectiveDuration } from '../utils/audioMath';
 import { MiniWaveform } from './MiniWaveform';
@@ -21,6 +21,7 @@ interface SoundListRowProps {
   onStartHotkeyCapture: (soundId: string) => void;
   onTagClick: (tag: string) => void;
   onDragStartSound: (soundId: string) => void;
+  onReorderSound: (draggedSoundId: string, targetSoundId: string) => void;
 }
 
 export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
@@ -39,8 +40,10 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
     onStartHotkeyCapture,
     onTagClick,
     onDragStartSound,
+    onReorderSound,
   }) => {
     const { t } = useI18n();
+    const [isDragOver, setIsDragOver] = useState(false);
     const isPictureList = visualStyle !== 'waveform';
     const imageUrl = useSoundImageUrl(
       sound.id,
@@ -51,6 +54,8 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
     const isPlaying = playProgress !== null;
     const effectiveDur = getEffectiveDuration(sound);
     const isHoldMode = sound.triggerMode === 'hold';
+    const variationCount = sound.variations?.length ?? 0;
+    const hasCustomFx = Boolean(sound.fxPreset && sound.fxPreset !== 'off');
 
     const triggerProps = isHoldMode
       ? {
@@ -76,14 +81,39 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
           e.dataTransfer.effectAllowed = 'move';
           onDragStartSound(sound.id);
         }}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('text/cuepad-sound-id')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (!isDragOver) setIsDragOver(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          const draggedId = e.dataTransfer.getData('text/cuepad-sound-id');
+          setIsDragOver(false);
+          if (draggedId && draggedId !== sound.id) {
+            e.preventDefault();
+            e.stopPropagation();
+            onReorderSound(draggedId, sound.id);
+          }
+        }}
         className={`group relative grid items-center gap-3 px-3.5 py-2 border-b text-xs transition-colors hover:bg-[var(--bg-hover)] select-none ${
           isPictureList
             ? 'grid-cols-[44px_minmax(180px,2fr)_96px_76px_124px_70px]'
             : 'grid-cols-[36px_minmax(150px,1.5fr)_minmax(110px,1fr)_96px_76px_124px_70px]'
         }`}
         style={{
-          borderColor: 'var(--border-subtle)',
-          backgroundColor: isPlaying ? 'var(--accent-playing-soft)' : 'transparent',
+          borderColor: isDragOver ? 'var(--accent-primary)' : 'var(--border-subtle)',
+          backgroundColor: isDragOver
+            ? 'var(--accent-soft)'
+            : isPlaying
+            ? 'var(--accent-playing-soft)'
+            : 'transparent',
         }}
       >
         {/* Left Trigger: Square Cover Picture (Picture Mode) OR Play Button (Waveform Mode) */}
@@ -169,6 +199,23 @@ export const SoundListRow: React.FC<SoundListRowProps> = React.memo(
             </button>
             {sound.loop && (
               <Repeat className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            )}
+            {variationCount > 0 && (
+              <span
+                className="inline-flex items-center gap-0.5 text-[10px] font-mono shrink-0"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                <Shuffle className="w-3 h-3" />
+                <span>{variationCount + 1}</span>
+              </span>
+            )}
+            {hasCustomFx && (
+              <span
+                className="text-[10px] font-mono shrink-0"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                FX
+              </span>
             )}
           </div>
           <div

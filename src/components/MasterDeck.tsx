@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Mic, MicOff, Radio, Square, Usb, Volume2, VolumeX } from 'lucide-react';
+import { Mic, MicOff, Radio, Sliders, Square, Usb, Volume2, VolumeX } from 'lucide-react';
 import type {
   ActiveVoiceProgress,
   AppSettings,
@@ -20,6 +20,7 @@ interface MasterDeckProps {
   pttHolding: boolean;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onStopAll: () => void;
+  onOpenFxModal: () => void;
   onOpenDesktopModal: () => void;
 }
 
@@ -32,6 +33,7 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
   pttHolding,
   onUpdateSettings,
   onStopAll,
+  onOpenFxModal,
   onOpenDesktopModal,
 }) => {
   const { t } = useI18n();
@@ -73,6 +75,11 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
 
   const hasHardwareConnected =
     hardwareStatus.streamDeckConnected || hardwareStatus.midiInputs.length > 0;
+
+  const hasActiveFx =
+    settings.micFxPreset !== 'off' ||
+    settings.soundFxPreset !== 'off' ||
+    settings.autoDuckingEnabled;
 
   return (
     <footer
@@ -142,6 +149,22 @@ export const MasterDeck: React.FC<MasterDeckProps> = ({
             {t('deck.singleVoice')}
           </button>
         </div>
+
+        {/* Quick Live FX Rack Toggle Button */}
+        <button
+          type="button"
+          onClick={onOpenFxModal}
+          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors hover:bg-[var(--bg-hover)]"
+          style={{
+            backgroundColor: hasActiveFx ? 'var(--accent-soft)' : 'transparent',
+            borderColor: hasActiveFx ? 'var(--accent-primary)' : 'var(--border-subtle)',
+            color: hasActiveFx ? 'var(--accent-primary)' : 'var(--text-secondary)',
+          }}
+          title={t('deck.fxTooltip')}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          <span>{t('deck.fxBtn')}</span>
+        </button>
 
         {/* Quick Mic Passthrough Live Toggle when routed to virtual cable or active */}
         {(settings.micPassthroughEnabled || settings.outputDeviceId !== 'default') && (

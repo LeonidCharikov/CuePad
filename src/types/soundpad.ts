@@ -14,6 +14,18 @@ export type SoundSortKey = 'order' | 'name' | 'duration' | 'recent' | 'hotkey';
 
 export type NormalizeMode = 'lufs' | 'peak' | 'none';
 
+export type FxPresetId = 'off' | 'radio' | 'bass-boost' | 'reverb' | 'megaphone' | 'telephone';
+
+export interface SoundVariation {
+  /** IndexedDB audio blob key for this variation clip */
+  id: string;
+  name: string;
+  duration: number;
+  measuredLufs?: number | null;
+  mimeType: string;
+  extension: string;
+}
+
 export interface MidiHardwareBinding {
   type: 'midi';
   channel: number;
@@ -76,6 +88,12 @@ export interface SoundItem {
   extension: string;
   /** Downsampled waveform peaks (0..1) for fast rendering */
   peaks: number[];
+  /** Optional per-pad DSP FX preset (overrides 'off' master FX) */
+  fxPreset?: FxPresetId;
+  /** Additional audio clip variations for Multi-Clip Randomizer playback */
+  variations?: SoundVariation[];
+  /** Custom user drag-and-drop sort order */
+  sortOrder?: number;
   /** Timestamp added */
   createdAt: number;
   /** Last played timestamp */
@@ -119,6 +137,14 @@ export interface AppSettings {
   micVolume: number;
   /** Apply browser noise suppression / echo cancellation on passthrough mic */
   micNoiseSuppression: boolean;
+  /** Real-time DSP FX preset applied to live Mic Passthrough */
+  micFxPreset: FxPresetId;
+  /** Real-time DSP FX preset applied globally to Soundboard output */
+  soundFxPreset: FxPresetId;
+  /** Automatically duck soundboard clip volume while speaking into Mic Passthrough */
+  autoDuckingEnabled: boolean;
+  /** Ducking target level (0.15 to 0.75, default 0.35 = 35% clip level while speaking) */
+  autoDuckingDepth: number;
 }
 
 export interface ActiveVoiceProgress {
@@ -149,10 +175,21 @@ export interface PackManifestSound {
   loop: boolean;
   favorite: boolean;
   measuredLufs?: number | null;
+  fxPreset?: FxPresetId;
+  sortOrder?: number;
   mimeType: string;
   extension: string;
   audioFile: string;
   imageFile?: string;
+  variations?: Array<{
+    id: string;
+    name: string;
+    duration: number;
+    measuredLufs?: number | null;
+    mimeType: string;
+    extension: string;
+    audioFile: string;
+  }>;
 }
 
 export interface PackManifest {

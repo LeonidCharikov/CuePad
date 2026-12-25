@@ -426,7 +426,11 @@ export function filterAndSortSounds(
       break;
     case 'order':
     default:
-      sorted.sort((a, b) => a.createdAt - b.createdAt);
+      sorted.sort((a, b) => {
+        const oa = a.sortOrder ?? a.createdAt;
+        const ob = b.sortOrder ?? b.createdAt;
+        return oa - ob;
+      });
       break;
   }
 

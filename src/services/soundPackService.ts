@@ -48,6 +48,26 @@ export async function exportSoundPack(options: ExportPackOptions): Promise<Blob>
       }
     }
 
+    const manifestVariations: PackManifestSound['variations'] = [];
+    if (Array.isArray(sound.variations) && sound.variations.length > 0) {
+      for (const v of sound.variations) {
+        const varBlob = await getAudioBlob(v.id);
+        if (!varBlob) continue;
+        const vExt = v.extension || getFileExtension(v.name, v.mimeType);
+        const vAudioFile = `audio/${v.id}.${vExt}`;
+        zip.file(vAudioFile, varBlob);
+        manifestVariations.push({
+          id: v.id,
+          name: v.name,
+          duration: v.duration,
+          measuredLufs: v.measuredLufs ?? null,
+          mimeType: v.mimeType,
+          extension: vExt,
+          audioFile: vAudioFile,
+        });
+      }
+    }
+
     manifestSounds.push({
       id: sound.id,
       name: sound.name,
@@ -66,10 +86,13 @@ export async function exportSoundPack(options: ExportPackOptions): Promise<Blob>
       loop: sound.loop,
       favorite: sound.favorite,
       measuredLufs: sound.measuredLufs ?? null,
+      fxPreset: sound.fxPreset,
+      sortOrder: sound.sortOrder,
       mimeType: sound.mimeType,
       extension: ext,
       audioFile,
       imageFile,
+      variations: manifestVariations.length > 0 ? manifestVariations : undefined,
     });
   }
 
@@ -189,6 +212,33 @@ export async function importSoundPack(
         decoded.duration
       );
 
+      const restoredVariations = [];
+      if (Array.isArray(entry.variations)) {
+        for (const v of entry.variations) {
+          if (!v || typeof v.audioFile !== 'string') continue;
+          const vZipEntry = zip.file(v.audioFile);
+          if (!vZipEntry) continue;
+          try {
+            const vBuf = await vZipEntry.async('arraybuffer');
+            const vMime = v.mimeType || 'audio/wav';
+            const vBlob = new Blob([vBuf], { type: vMime });
+            const vDecoded = await audioEngine.decodeBlob(vBlob);
+            const newVarId = createId('var');
+            await saveAudioBlob(newVarId, vBlob);
+            restoredVariations.push({
+              id: newVarId,
+              name: v.name?.trim() || 'Variation',
+              duration: vDecoded.duration,
+              measuredLufs: vDecoded.lufs,
+              mimeType: vMime,
+              extension: v.extension || getFileExtension(v.audioFile, vMime),
+            });
+          } catch {
+            // Skip unreadable variation gracefully
+          }
+        }
+      }
+
       importedSounds.push({
         id: newId,
         name: entry.name?.trim() || 'Imported Sound',
@@ -209,6 +259,9 @@ export async function importSoundPack(
         hasImage,
         imageUpdatedAt,
         measuredLufs: decoded.lufs,
+        fxPreset: entry.fxPreset ?? 'off',
+        variations: restoredVariations.length > 0 ? restoredVariations : undefined,
+        sortOrder: entry.sortOrder,
         mimeType,
         extension: entry.extension || getFileExtension(entry.audioFile, mimeType),
         peaks: decoded.peaks,

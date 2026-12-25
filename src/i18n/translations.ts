@@ -31,7 +31,7 @@ export const EN_TRANSLATIONS = {
   'header.searchPlaceholder': 'Search sounds, #tags, or hotkeys...',
   'header.clearSearch': 'Clear search',
   'header.sortAria': 'Sort sounds',
-  'header.sort.order': 'Sort: Added',
+  'header.sort.order': 'Sort: Custom',
   'header.sort.name': 'Sort: Name',
   'header.sort.hotkey': 'Sort: Hotkey',
   'header.sort.duration': 'Sort: Length',
@@ -73,13 +73,13 @@ export const EN_TRANSLATIONS = {
   'board.emptyTitle': 'Your soundboard is empty',
   'board.noMatchesTitle': 'No matching sounds',
   'board.emptyDesc':
-    'Drop MP3, WAV, OGG, FLAC, or .cuepack files anywhere in this window to create pads and bind hotkeys.',
+    'Drop MP3, WAV, OGG, FLAC, MP4/MOV/WebM videos, or .cuepack files anywhere in this window to create pads and bind hotkeys.',
   'board.noMatchesDesc':
     'Try clearing your search query or active tag filters, or add a new audio clip to this category.',
   'board.resetFilters': 'Reset Filters',
   'board.addAudioFiles': 'Add Audio Files',
-  'board.dropTitle': 'Drop audio files or .cuepack archive',
-  'board.dropSubtitle': 'Supports MP3, WAV, OGG, FLAC, M4A, WebM, and CuePad packs',
+  'board.dropTitle': 'Drop audio, video, or .cuepack archive',
+  'board.dropSubtitle': 'Supports MP3, WAV, OGG, FLAC, MP4, MOV, WebM, and CuePad packs',
 
   // List columns
   'list.colSound': 'Sound',
@@ -121,6 +121,8 @@ export const EN_TRANSLATIONS = {
   'deck.micLive': 'Mic Mix Live',
   'deck.micMixOff': 'Mic Mix Off',
   'deck.micMixTooltip': 'Toggle live microphone passthrough into Discord / Game virtual cable',
+  'deck.fxBtn': 'FX',
+  'deck.fxTooltip': 'Live Voice & Sound FX Rack + Auto-Ducking',
 
   // Sound Editor Modal
   'editor.title': 'Sound Editor & Audio Trimmer',
@@ -177,6 +179,38 @@ export const EN_TRANSLATIONS = {
   'editor.removeImage': 'Remove',
   'editor.imageHint': 'Square tile image (PNG, JPG, WebP, GIF)',
   'editor.imageErr': 'Could not load image. Choose a PNG, JPG, WebP, or GIF file.',
+  'editor.padFxHeading': 'Per-Pad Sound FX',
+  'editor.padFxHint': 'Offline Web Audio DSP',
+  'editor.variationsHeading': 'Randomizer Variations',
+  'editor.variationsDesc':
+    'Add extra audio or video clips to this pad so each trigger plays a random clip without repeating twice in a row.',
+  'editor.addVariationsBtn': 'Add Clips',
+  'editor.variationsAdded': 'Added {count} variation clip(s).',
+  'editor.removeVariation': 'Remove variation',
+
+  // Live FX Rack Modal
+  'fx.title': 'Live Voice & Sound FX Rack',
+  'fx.close': 'Close FX rack',
+  'fx.micHeading': 'Live Microphone FX',
+  'fx.micDesc':
+    'Real-time offline Web Audio voice effects applied to your Mic Passthrough stream into Discord or games.',
+  'fx.micInactiveHint':
+    'Enable Mic Passthrough in Audio Settings (VB-Cable) to hear your live microphone effects in voice chat.',
+  'fx.openAudioSetup': 'Open Audio Setup',
+  'fx.soundHeading': 'Master Soundboard FX',
+  'fx.soundDesc':
+    'Applies an offline DSP effect to all played soundboard pads in real time without altering your original files.',
+  'fx.duckingHeading': 'Voice Auto-Ducking',
+  'fx.duckingDesc':
+    'Automatically dips soundboard playback volume whenever you speak into your live microphone, then restores smoothly.',
+  'fx.duckingLevel': 'Ducked Soundboard Level',
+  'fx.resetAll': 'Reset All FX',
+  'fx.preset.off': 'Clean (Off)',
+  'fx.preset.radio': 'Comms Radio',
+  'fx.preset.bass-boost': 'Bass Boost',
+  'fx.preset.reverb': 'Hall Reverb',
+  'fx.preset.megaphone': 'Megaphone',
+  'fx.preset.telephone': 'Telephone',
 
   // Sound Pack Modal
   'pack.title': 'Sound Packs (.cuepack)',
@@ -355,8 +389,9 @@ export const EN_TRANSLATIONS = {
   'toast.hotkeyAssigned': 'Assigned hotkey {acc}.',
   'toast.hotkeyMoved': 'Assigned {acc} (moved from "{name}").',
   'toast.lufsMatched': 'Matched {count} sounds to {target} LUFS.',
-  'toast.addedMixed': 'Added {audio} audio file(s) and imported {pack} pack sound(s).',
+  'toast.addedMixed': 'Added {audio} clip(s) and imported {pack} pack sound(s).',
   'toast.addedAudio': 'Added {count} sound(s) to board.',
+  'toast.addedVideo': 'Extracted audio & cover from {count} video(s).',
   'toast.importedPack': 'Imported {count} sound(s) from pack.',
   'toast.unsupportedFile': 'Unsupported or unreadable audio file.',
   'toast.recordedClip': 'Recorded "{title}". Opening trimmer...',
@@ -401,7 +436,7 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'header.searchPlaceholder': 'Поиск звуков, #тегов или клавиш...',
   'header.clearSearch': 'Очистить поиск',
   'header.sortAria': 'Сортировка звуков',
-  'header.sort.order': 'По дате',
+  'header.sort.order': 'Порядок',
   'header.sort.name': 'По имени',
   'header.sort.hotkey': 'По клавише',
   'header.sort.duration': 'По длине',
@@ -443,13 +478,13 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'board.emptyTitle': 'Саундборд пока пуст',
   'board.noMatchesTitle': 'Ничего не найдено',
   'board.emptyDesc':
-    'Перетащите файлы MP3, WAV, OGG, FLAC или .cuepack в это окно, чтобы создать пэды и назначить горячие клавиши.',
+    'Перетащите аудио (MP3, WAV, OGG, FLAC), видео (MP4, MOV, WebM) или архивы .cuepack в это окно, чтобы создать пэды.',
   'board.noMatchesDesc':
     'Попробуйте очистить поиск или фильтры по тегам, либо добавьте новый аудиоклип в эту категорию.',
   'board.resetFilters': 'Сбросить фильтры',
   'board.addAudioFiles': 'Добавить файлы',
-  'board.dropTitle': 'Перетащите аудиофайлы или архив .cuepack',
-  'board.dropSubtitle': 'Поддерживаются MP3, WAV, OGG, FLAC, M4A, WebM и паки CuePad',
+  'board.dropTitle': 'Перетащите аудио, видео или архив .cuepack',
+  'board.dropSubtitle': 'Поддерживаются MP3, WAV, OGG, FLAC, MP4, MOV, WebM и паки CuePad',
 
   // List columns
   'list.colSound': 'Звук',
@@ -491,6 +526,8 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'deck.micLive': 'Микрофон в эфире',
   'deck.micMixOff': 'Микс микр. выкл',
   'deck.micMixTooltip': 'Включить или отключить проброс вашего микрофона в Discord / игру',
+  'deck.fxBtn': 'FX',
+  'deck.fxTooltip': 'Эффекты голоса и звуков + автоприглушение',
 
   // Sound Editor Modal
   'editor.title': 'Редактор звука и обрезка',
@@ -547,6 +584,38 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'editor.removeImage': 'Убрать',
   'editor.imageHint': 'Обложка плитки (PNG, JPG, WebP, GIF)',
   'editor.imageErr': 'Не удалось загрузить картинку. Выберите PNG, JPG, WebP или GIF.',
+  'editor.padFxHeading': 'Эффект для этого звука',
+  'editor.padFxHint': 'Локальная обработка Web Audio',
+  'editor.variationsHeading': 'Вариации (рандомайзер)',
+  'editor.variationsDesc':
+    'Добавьте доп. аудио- или видеоклипы к этому пэду — при каждом запуске проиграется случайный клип без повтора подряд.',
+  'editor.addVariationsBtn': 'Добавить клипы',
+  'editor.variationsAdded': 'Добавлено вариаций: {count}.',
+  'editor.removeVariation': 'Удалить вариацию',
+
+  // Live FX Rack Modal
+  'fx.title': 'Эффекты голоса и звуков (FX)',
+  'fx.close': 'Закрыть эффекты',
+  'fx.micHeading': 'Эффекты микрофона (в реальном времени)',
+  'fx.micDesc':
+    'Локальная обработка вашего голоса в реальном времени для проброса микрофона в Discord или игры.',
+  'fx.micInactiveHint':
+    'Включите проброс микрофона в Настройках звука (VB-Cable), чтобы эффекты голоса работали в голосовом чате.',
+  'fx.openAudioSetup': 'Открыть настройки звука',
+  'fx.soundHeading': 'Общий эффект саундборда',
+  'fx.soundDesc':
+    'Накладывает DSP-эффект на все воспроизводимые звуки в реальном времени без изменения исходных файлов.',
+  'fx.duckingHeading': 'Автоприглушение звуков (Auto-Ducking)',
+  'fx.duckingDesc':
+    'Автоматически приглушает звуки саундборда, когда вы говорите в микрофон, и плавно возвращает громкость после.',
+  'fx.duckingLevel': 'Уровень приглушения звуков',
+  'fx.resetAll': 'Сбросить все FX',
+  'fx.preset.off': 'Чистый (Выкл)',
+  'fx.preset.radio': 'Рация',
+  'fx.preset.bass-boost': 'Бас-буст',
+  'fx.preset.reverb': 'Реверберация',
+  'fx.preset.megaphone': 'Мегафон',
+  'fx.preset.telephone': 'Телефон',
 
   // Sound Pack Modal
   'pack.title': 'Звуковые паки (.cuepack)',
@@ -725,8 +794,9 @@ export const RU_TRANSLATIONS: Record<TranslationKey, string> = {
   'toast.hotkeyAssigned': 'Назначена клавиша {acc}.',
   'toast.hotkeyMoved': 'Назначена {acc} (снята с «{name}»).',
   'toast.lufsMatched': 'Выровнено звуков: {count} под {target} LUFS.',
-  'toast.addedMixed': 'Добавлено аудио: {audio}, импортировано из пака: {pack}.',
+  'toast.addedMixed': 'Добавлено клипов: {audio}, импортировано из пака: {pack}.',
   'toast.addedAudio': 'Добавлено звуков на доску: {count}.',
+  'toast.addedVideo': 'Извлечён звук и обложка из видео: {count}.',
   'toast.importedPack': 'Импортировано звуков из пака: {count}.',
   'toast.unsupportedFile': 'Неподдерживаемый или повреждённый аудиофайл.',
   'toast.recordedClip': 'Записано «{title}». Открытие редактора...',

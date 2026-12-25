@@ -2,12 +2,14 @@ import type {
   ActiveVoiceProgress,
   AudioInputDevice,
   AudioOutputDevice,
+  FxPresetId,
   GlobalPlaybackMode,
   MicPassthroughStatus,
   NormalizeMode,
   SoundItem,
 } from '../types/soundpad';
 import { clamp, createId, encodeAudioBufferToWav, extractWaveformPeaks } from '../utils/audioMath';
+import { buildFxChain, type FxChainHandle } from '../utils/dspFxChain';
 import {
   computeLufsGainMultiplier,
   fixPhaseInversionInPlace,
@@ -25,8 +27,10 @@ interface ActiveVoice {
   soundId: string;
   source: AudioBufferSourceNode;
   gainNode: GainNode;
+  voiceFx?: FxChainHandle;
   monitorSource?: AudioBufferSourceNode;
   monitorGain?: GainNode;
+  monitorVoiceFx?: FxChainHandle;
   contextStartTime: number;
   trimStart: number;
   trimEnd: number;
@@ -55,13 +59,18 @@ class CuePadAudioEngine {
   private ctx: SinkAwareAudioContext | null = null;
   private monitorCtx: SinkAwareAudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private masterFxChain: FxChainHandle | null = null;
+  private duckGain: GainNode | null = null;
   private masterLimiter: DynamicsCompressorNode | null = null;
   private monitorGain: GainNode | null = null;
+  private monitorFxChain: FxChainHandle | null = null;
+  private monitorDuckGain: GainNode | null = null;
   private monitorLimiter: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
   private analyserScratch: Uint8Array<ArrayBuffer> | null = null;
   private bufferCache = new Map<string, { buffer: AudioBuffer; byteSize: number; lufs: number }>();
   private trimLufsCache = new Map<string, number>();
+  private lastPlayedBlobBySoundId = new Map<string, string>();
   private cachedBytes = 0;
   private readonly maxCacheBytes = 64 * 1024 * 1024; // 64 MB decoded PCM cap
   private readonly maxCacheEntries = 48;
@@ -75,18 +84,29 @@ class CuePadAudioEngine {
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
   private micGainNode: GainNode | null = null;
+  private micFxChain: FxChainHandle | null = null;
+  private micLimiter: DynamicsCompressorNode | null = null;
   private micAnalyser: AnalyserNode | null = null;
   private micScratch: Uint8Array<ArrayBuffer> | null = null;
   private micEnabled = false;
   private micInputDeviceId = 'default';
   private micVolume = 1.0;
   private micNoiseSuppression = false;
+  private micFxPreset: FxPresetId = 'off';
   private micConfigToken = 0;
   private micStatus: MicPassthroughStatus = {
     active: false,
     deviceLabel: null,
     error: null,
   };
+
+  // Real-time DSP FX & Auto-Ducking state
+  private soundFxPreset: FxPresetId = 'off';
+  private autoDuckingEnabled = false;
+  private autoDuckingDepth = 0.35;
+  private duckTimerId: number | null = null;
+  private lastMicVoiceMs = 0;
+  private isCurrentlyDucked = false;
 
   private masterVolume = 1.0;
   private muted = false;
@@ -114,13 +134,18 @@ class CuePadAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx({ latencyHint: 'interactive' }) as SinkAwareAudioContext;
       this.masterGain = this.ctx.createGain();
+      this.masterFxChain = buildFxChain(this.ctx, this.soundFxPreset);
+      this.duckGain = this.ctx.createGain();
+      this.duckGain.gain.value = 1.0;
       this.masterLimiter = this.createSafetyLimiter(this.ctx);
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.72;
 
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-      this.masterGain.connect(this.masterLimiter);
+      this.masterGain.connect(this.masterFxChain.input);
+      this.masterFxChain.output.connect(this.duckGain);
+      this.duckGain.connect(this.masterLimiter);
       this.masterLimiter.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
 
@@ -146,9 +171,14 @@ class CuePadAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.monitorCtx = new AudioCtx({ latencyHint: 'interactive' }) as SinkAwareAudioContext;
       this.monitorGain = this.monitorCtx.createGain();
+      this.monitorFxChain = buildFxChain(this.monitorCtx, this.soundFxPreset);
+      this.monitorDuckGain = this.monitorCtx.createGain();
+      this.monitorDuckGain.gain.value = 1.0;
       this.monitorLimiter = this.createSafetyLimiter(this.monitorCtx);
       this.monitorGain.gain.value = this.muted ? 0 : this.masterVolume;
-      this.monitorGain.connect(this.monitorLimiter);
+      this.monitorGain.connect(this.monitorFxChain.input);
+      this.monitorFxChain.output.connect(this.monitorDuckGain);
+      this.monitorDuckGain.connect(this.monitorLimiter);
       this.monitorLimiter.connect(this.monitorCtx.destination);
 
       if (this.monitorDeviceId && this.monitorDeviceId !== 'default') {
@@ -161,6 +191,90 @@ class CuePadAudioEngine {
     }
 
     return this.monitorCtx;
+  }
+
+  private rebuildMasterFxChains(): void {
+    if (this.ctx && this.masterGain && this.duckGain) {
+      try {
+        this.masterGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.masterFxChain?.dispose();
+      this.masterFxChain = buildFxChain(this.ctx, this.soundFxPreset);
+      this.masterGain.connect(this.masterFxChain.input);
+      this.masterFxChain.output.connect(this.duckGain);
+    }
+
+    if (this.monitorCtx && this.monitorGain && this.monitorDuckGain) {
+      try {
+        this.monitorGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.monitorFxChain?.dispose();
+      this.monitorFxChain = buildFxChain(this.monitorCtx, this.soundFxPreset);
+      this.monitorGain.connect(this.monitorFxChain.input);
+      this.monitorFxChain.output.connect(this.monitorDuckGain);
+    }
+  }
+
+  private rebuildMicFxChain(): void {
+    if (!this.ctx || !this.micGainNode || !this.micLimiter) return;
+    try {
+      this.micGainNode.disconnect();
+    } catch {
+      // Ignore
+    }
+    this.micFxChain?.dispose();
+    this.micFxChain = buildFxChain(this.ctx, this.micFxPreset);
+    this.micGainNode.connect(this.micFxChain.input);
+    this.micFxChain.output.connect(this.micLimiter);
+  }
+
+  private setDuckTarget(target: number, timeConstant: number): void {
+    if (this.duckGain && this.ctx) {
+      this.duckGain.gain.setTargetAtTime(target, this.ctx.currentTime, timeConstant);
+    }
+    if (this.monitorDuckGain && this.monitorCtx) {
+      this.monitorDuckGain.gain.setTargetAtTime(target, this.monitorCtx.currentTime, timeConstant);
+    }
+  }
+
+  private syncDuckingLoop(): void {
+    const shouldRun = this.autoDuckingEnabled && this.micStatus.active;
+    if (!shouldRun) {
+      if (this.duckTimerId !== null) {
+        window.clearInterval(this.duckTimerId);
+        this.duckTimerId = null;
+      }
+      if (this.isCurrentlyDucked) {
+        this.isCurrentlyDucked = false;
+        this.setDuckTarget(1.0, 0.08);
+      }
+      return;
+    }
+
+    if (this.duckTimerId !== null) return;
+
+    this.duckTimerId = window.setInterval(() => {
+      if (!this.autoDuckingEnabled || !this.micStatus.active) {
+        this.syncDuckingLoop();
+        return;
+      }
+      const micLevel = this.getMicLevel();
+      const now = performance.now();
+      if (micLevel > 0.085) {
+        this.lastMicVoiceMs = now;
+        if (!this.isCurrentlyDucked) {
+          this.isCurrentlyDucked = true;
+          this.setDuckTarget(this.autoDuckingDepth, 0.035);
+        }
+      } else if (this.isCurrentlyDucked && now - this.lastMicVoiceMs > 320) {
+        this.isCurrentlyDucked = false;
+        this.setDuckTarget(1.0, 0.16);
+      }
+    }, 35);
   }
 
   private async applySinkId(context: SinkAwareAudioContext | null, sinkId: string): Promise<void> {
@@ -259,6 +373,7 @@ class CuePadAudioEngine {
     for (const listener of this.micListeners) {
       listener(this.micStatus);
     }
+    this.syncDuckingLoop();
   }
 
   public stopMicPassthrough(): void {
@@ -272,12 +387,16 @@ class CuePadAudioEngine {
     try {
       this.micSource?.disconnect();
       this.micGainNode?.disconnect();
+      this.micFxChain?.dispose();
+      this.micLimiter?.disconnect();
       this.micAnalyser?.disconnect();
     } catch {
       // Ignore disconnect errors
     }
     this.micSource = null;
     this.micGainNode = null;
+    this.micFxChain = null;
+    this.micLimiter = null;
     this.micAnalyser = null;
 
     if (this.micStream) {
@@ -358,18 +477,25 @@ class CuePadAudioEngine {
       const gain = ctx.createGain();
       gain.gain.value = clampedVol;
 
+      const fxChain = buildFxChain(ctx, this.micFxPreset);
+      const limiter = this.createSafetyLimiter(ctx);
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.72;
 
       source.connect(gain);
-      gain.connect(analyser);
+      gain.connect(fxChain.input);
+      fxChain.output.connect(limiter);
+      limiter.connect(analyser);
       // Connect directly to Primary Output destination (bypasses soundboard mute & never hits monitorCtx)
       analyser.connect(ctx.destination);
 
       this.micStream = stream;
       this.micSource = source;
       this.micGainNode = gain;
+      this.micFxChain = fxChain;
+      this.micLimiter = limiter;
       this.micAnalyser = analyser;
 
       const track = stream.getAudioTracks()[0];
@@ -435,6 +561,10 @@ class CuePadAudioEngine {
     enableMonitor?: boolean;
     autoNormalizeLoudness?: boolean;
     targetLufs?: number;
+    micFxPreset?: FxPresetId;
+    soundFxPreset?: FxPresetId;
+    autoDuckingEnabled?: boolean;
+    autoDuckingDepth?: number;
   }): void {
     if (options.masterVolume !== undefined) {
       this.masterVolume = clamp(options.masterVolume, 0, 1.5);
@@ -450,6 +580,24 @@ class CuePadAudioEngine {
     }
     if (options.targetLufs !== undefined && Number.isFinite(options.targetLufs)) {
       this.targetLufs = clamp(options.targetLufs, -24, -6);
+    }
+    if (options.micFxPreset !== undefined && options.micFxPreset !== this.micFxPreset) {
+      this.micFxPreset = options.micFxPreset;
+      this.rebuildMicFxChain();
+    }
+    if (options.soundFxPreset !== undefined && options.soundFxPreset !== this.soundFxPreset) {
+      this.soundFxPreset = options.soundFxPreset;
+      this.rebuildMasterFxChains();
+    }
+    if (options.autoDuckingDepth !== undefined) {
+      this.autoDuckingDepth = clamp(options.autoDuckingDepth, 0.1, 0.85);
+      if (this.isCurrentlyDucked) {
+        this.setDuckTarget(this.autoDuckingDepth, 0.05);
+      }
+    }
+    if (options.autoDuckingEnabled !== undefined) {
+      this.autoDuckingEnabled = options.autoDuckingEnabled;
+      this.syncDuckingLoop();
     }
 
     const effectiveGain = this.muted ? 0 : this.masterVolume;
@@ -527,12 +675,16 @@ class CuePadAudioEngine {
     return false;
   }
 
+  public async decodeArrayBuffer(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
+    const ctx = this.ensureContext();
+    return ctx.decodeAudioData(arrayBuffer.slice(0));
+  }
+
   public async decodeBlob(
     blob: Blob
   ): Promise<{ buffer: AudioBuffer; duration: number; peaks: number[]; lufs: number }> {
-    const ctx = this.ensureContext();
     const arrayBuffer = await blob.arrayBuffer();
-    const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const buffer = await this.decodeArrayBuffer(arrayBuffer);
     // Auto-fix inverted-phase stereo files so they never cancel to silence in Discord/game mono voice chat
     fixPhaseInversionInPlace(buffer);
     const peaks = extractWaveformPeaks(buffer, 120);
@@ -585,6 +737,7 @@ class CuePadAudioEngine {
   public async playSound(
     sound: SoundItem,
     overrides?: {
+      blobId?: string;
       trimStart?: number;
       trimEnd?: number;
       fadeIn?: number;
@@ -592,6 +745,7 @@ class CuePadAudioEngine {
       volume?: number;
       playbackRate?: number;
       loop?: boolean;
+      fxPreset?: FxPresetId;
       forceSingle?: boolean;
     }
   ): Promise<string | null> {
@@ -604,7 +758,18 @@ class CuePadAudioEngine {
       }
     }
 
-    const entry = await this.getBufferEntry(sound.id);
+    // Multi-Clip Randomizer: pick non-repeating variation unless an explicit blobId override was passed
+    let targetBlobId = overrides?.blobId ?? sound.id;
+    if (!overrides?.blobId && sound.variations && sound.variations.length > 0) {
+      const pool = [sound.id, ...sound.variations.map((v) => v.id)];
+      const lastPlayed = this.lastPlayedBlobBySoundId.get(sound.id);
+      const candidates = pool.length > 1 && lastPlayed ? pool.filter((id) => id !== lastPlayed) : pool;
+      targetBlobId = candidates[Math.floor(Math.random() * candidates.length)] ?? sound.id;
+      this.lastPlayedBlobBySoundId.set(sound.id, targetBlobId);
+    }
+
+    const isPrimaryClip = targetBlobId === sound.id;
+    const entry = await this.getBufferEntry(targetBlobId);
     if (!entry || !this.masterGain) return null;
     const { buffer, lufs: fullBufferLufs } = entry;
 
@@ -612,14 +777,17 @@ class CuePadAudioEngine {
       this.stopAll();
     }
 
-    const trimStart = clamp(overrides?.trimStart ?? sound.trimStart, 0, Math.max(0, buffer.duration - 0.05));
-    const rawEnd = overrides?.trimEnd ?? sound.trimEnd;
+    const trimStart = isPrimaryClip
+      ? clamp(overrides?.trimStart ?? sound.trimStart, 0, Math.max(0, buffer.duration - 0.05))
+      : 0;
+    const rawEnd = isPrimaryClip ? (overrides?.trimEnd ?? sound.trimEnd) : buffer.duration;
     const trimEnd = clamp(rawEnd > trimStart ? rawEnd : buffer.duration, trimStart + 0.05, buffer.duration);
     const clipDuration = trimEnd - trimStart;
     const playbackRate = clamp(overrides?.playbackRate ?? sound.playbackRate ?? 1, 0.5, 2.0);
     const playDurationSec = clipDuration / playbackRate;
     const userVolume = clamp(overrides?.volume ?? sound.volume, 0, 2.0);
     const loop = overrides?.loop ?? sound.loop;
+    const perVoiceFxPreset: FxPresetId = overrides?.fxPreset ?? sound.fxPreset ?? 'off';
 
     // Real-time perceptual LUFS auto-leveling so quiet and loud user clips match consistently
     let autoLufsGain = 1.0;
@@ -627,7 +795,7 @@ class CuePadAudioEngine {
       const isTrimmed = trimStart > 0.02 || trimEnd < buffer.duration - 0.02;
       let clipLufs = fullBufferLufs;
       if (isTrimmed) {
-        const trimKey = `${sound.id}:${trimStart.toFixed(2)}:${trimEnd.toFixed(2)}`;
+        const trimKey = `${targetBlobId}:${trimStart.toFixed(2)}:${trimEnd.toFixed(2)}`;
         const cachedTrimLufs = this.trimLufsCache.get(trimKey);
         if (cachedTrimLufs !== undefined) {
           clipLufs = cachedTrimLufs;
@@ -669,11 +837,19 @@ class CuePadAudioEngine {
     const gainNode = ctx.createGain();
     this.scheduleEnvelope(gainNode, now, effectiveVolume, fadeIn, fadeOut, playDurationSec, loop);
 
-    source.connect(gainNode);
+    let voiceFx: FxChainHandle | undefined;
+    if (perVoiceFxPreset !== 'off') {
+      voiceFx = buildFxChain(ctx, perVoiceFxPreset);
+      source.connect(voiceFx.input);
+      voiceFx.output.connect(gainNode);
+    } else {
+      source.connect(gainNode);
+    }
     gainNode.connect(this.masterGain);
 
     let monitorSource: AudioBufferSourceNode | undefined;
     let monitorGain: GainNode | undefined;
+    let monitorVoiceFx: FxChainHandle | undefined;
     const monCtx = this.ensureMonitorContext();
     if (monCtx && this.monitorGain) {
       if (monCtx.state === 'suspended') {
@@ -694,7 +870,13 @@ class CuePadAudioEngine {
       }
       monitorGain = monCtx.createGain();
       this.scheduleEnvelope(monitorGain, monNow, effectiveVolume, fadeIn, fadeOut, playDurationSec, loop);
-      monitorSource.connect(monitorGain);
+      if (perVoiceFxPreset !== 'off') {
+        monitorVoiceFx = buildFxChain(monCtx, perVoiceFxPreset);
+        monitorSource.connect(monitorVoiceFx.input);
+        monitorVoiceFx.output.connect(monitorGain);
+      } else {
+        monitorSource.connect(monitorGain);
+      }
       monitorGain.connect(this.monitorGain);
 
       if (loop) {
@@ -710,8 +892,10 @@ class CuePadAudioEngine {
       soundId: sound.id,
       source,
       gainNode,
+      voiceFx,
       monitorSource,
       monitorGain,
+      monitorVoiceFx,
       contextStartTime: now,
       trimStart,
       trimEnd,
@@ -864,8 +1048,10 @@ class CuePadAudioEngine {
     this.activeVoices.delete(voiceId);
     try {
       voice.source.disconnect();
+      voice.voiceFx?.dispose();
       voice.gainNode.disconnect();
       voice.monitorSource?.disconnect();
+      voice.monitorVoiceFx?.dispose();
       voice.monitorGain?.disconnect();
     } catch {
       // Ignore disconnect errors

@@ -6,9 +6,12 @@ import {
   ImagePlus,
   Keyboard,
   Play,
+  Plus,
   RotateCcw,
   Scissors,
+  Shuffle,
   Sliders,
+  Sparkles,
   Square,
   Tag,
   Trash2,
@@ -19,20 +22,28 @@ import {
 import type {
   ActiveVoiceProgress,
   Category,
+  FxPresetId,
   HardwareBinding,
   NormalizeMode,
   SoundItem,
+  SoundVariation,
   TriggerMode,
 } from '../types/soundpad';
 import {
   clamp,
+  cleanAudioTitle,
+  createId,
+  formatDuration,
   formatHotkeyDisplay,
   formatTimecode,
+  getFileExtension,
   keyboardEventToAccelerator,
 } from '../utils/audioMath';
+import { FX_PRESET_IDS } from '../utils/dspFxChain';
 import { computeLufsGainMultiplier, type LoudnessMeasurement } from '../utils/lufsNormalizer';
+import { extractAudioAndCoverFromVideo, isVideoFile } from '../utils/videoToAudio';
 import { audioEngine } from '../services/audioEngine';
-import { saveAudioBlob } from '../services/idbStorage';
+import { deleteAudioBlob, saveAudioBlob } from '../services/idbStorage';
 import {
   removeSoundImageBlob,
   setSoundImageBlob,
@@ -93,6 +104,9 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
   const [peaks, setPeaks] = useState<number[]>(sound.peaks);
   const [playbackRate, setPlaybackRate] = useState(sound.playbackRate || 1);
   const [loop, setLoop] = useState(sound.loop);
+  const [fxPreset, setFxPreset] = useState<FxPresetId>(sound.fxPreset ?? 'off');
+  const [variations, setVariations] = useState<SoundVariation[]>(sound.variations ?? []);
+  const [isAddingVariations, setIsAddingVariations] = useState(false);
   const [tags, setTags] = useState<string[]>(sound.tags);
   const [tagInput, setTagInput] = useState('');
   const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
@@ -115,6 +129,10 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragTargetRef = useRef<DragTarget>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const variationInputRef = useRef<HTMLInputElement | null>(null);
+  const addedVariationIdsRef = useRef<string[]>([]);
+  const removedVariationIdsRef = useRef<string[]>([]);
+  const savedRef = useRef(false);
 
   const displayedImageUrl =
     pendingImageAction === 'remove'
@@ -446,6 +464,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       dragTargetRef.current = 'scrub';
       const clickedSec = timeFromClientX(e.clientX);
       void audioEngine.playSound(sound, {
+        blobId: sound.id,
         trimStart: clickedSec,
         trimEnd,
         fadeIn: 0,
@@ -453,6 +472,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
         volume,
         playbackRate,
         loop: false,
+        fxPreset,
         forceSingle: true,
       });
     }
@@ -485,6 +505,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       return;
     }
     const id = await audioEngine.playSound(sound, {
+      blobId: sound.id,
       trimStart,
       trimEnd,
       fadeIn,
@@ -492,6 +513,82 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       volume,
       playbackRate,
       loop,
+      fxPreset,
+      forceSingle: true,
+    });
+    setPreviewVoiceId(id);
+  };
+
+  const handleAddVariations = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    setIsAddingVariations(true);
+    try {
+      const added: SoundVariation[] = [];
+      for (const file of list) {
+        const isVid = isVideoFile(file);
+        const isAud =
+          file.type.startsWith('audio/') ||
+          /\.(mp3|wav|ogg|flac|m4a|aac|webm|opus)$/i.test(file.name);
+        if (!isVid && !isAud) continue;
+
+        try {
+          const varId = createId('var');
+          if (isVid) {
+            const extracted = await extractAudioAndCoverFromVideo(file, (buf) =>
+              audioEngine.decodeArrayBuffer(buf)
+            );
+            await saveAudioBlob(varId, extracted.audioBlob);
+            addedVariationIdsRef.current.push(varId);
+            added.push({
+              id: varId,
+              name: cleanAudioTitle(file.name),
+              duration: extracted.duration,
+              measuredLufs: extracted.lufs,
+              mimeType: 'audio/wav',
+              extension: 'wav',
+            });
+          } else {
+            const decoded = await audioEngine.decodeBlob(file);
+            await saveAudioBlob(varId, file);
+            addedVariationIdsRef.current.push(varId);
+            added.push({
+              id: varId,
+              name: cleanAudioTitle(file.name),
+              duration: decoded.duration,
+              measuredLufs: decoded.lufs,
+              mimeType: file.type || 'audio/wav',
+              extension: getFileExtension(file.name, file.type),
+            });
+          }
+        } catch {
+          // Skip unreadable files gracefully
+        }
+      }
+      if (added.length > 0) {
+        setVariations((prev) => [...prev, ...added]);
+        setStatusNotice(t('editor.variationsAdded', { count: added.length }));
+      }
+    } finally {
+      setIsAddingVariations(false);
+    }
+  };
+
+  const handleRemoveVariation = (varId: string) => {
+    setVariations((prev) => prev.filter((v) => v.id !== varId));
+    removedVariationIdsRef.current.push(varId);
+  };
+
+  const handlePreviewVariation = async (varId: string) => {
+    audioEngine.stopSound(sound.id);
+    const id = await audioEngine.playSound(sound, {
+      blobId: varId,
+      fadeIn,
+      fadeOut,
+      volume,
+      playbackRate,
+      loop: false,
+      fxPreset,
       forceSingle: true,
     });
     setPreviewVoiceId(id);
@@ -599,6 +696,7 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
   }, [allTags, tags]);
 
   const handleCommitSave = async () => {
+    savedRef.current = true;
     hardwareInputService.cancelLearn();
     audioEngine.stopSound(sound.id);
 
@@ -613,6 +711,12 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       await removeSoundImageBlob(sound.id);
       nextHasImage = false;
       nextImageUpdatedAt = Date.now();
+    }
+
+    // Delete any variations the user explicitly removed before saving
+    for (const removedId of removedVariationIdsRef.current) {
+      audioEngine.invalidateCache(removedId);
+      void deleteAudioBlob(removedId);
     }
 
     onSave({
@@ -630,6 +734,8 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
       duration,
       playbackRate,
       loop,
+      fxPreset,
+      variations: variations.length > 0 ? variations : undefined,
       hasImage: nextHasImage,
       imageUpdatedAt: nextImageUpdatedAt,
       tags,
@@ -638,6 +744,18 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
     });
     onClose();
   };
+
+  // Clean up orphan newly-uploaded variation blobs if the modal is closed without saving
+  useEffect(() => {
+    return () => {
+      if (!savedRef.current && addedVariationIdsRef.current.length > 0) {
+        for (const orphanId of addedVariationIdsRef.current) {
+          audioEngine.invalidateCache(orphanId);
+          void deleteAudioBlob(orphanId);
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -1241,6 +1359,157 @@ export const SoundEditorModal: React.FC<SoundEditorModalProps> = ({
                 className="studio-slider w-full"
               />
             </div>
+          </div>
+
+          {/* Per-Sound DSP FX Preset */}
+          <div className="pt-4 border-t space-y-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                {t('editor.padFxHeading')}
+              </label>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {t('editor.padFxHint')}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+              {FX_PRESET_IDS.map((preset) => {
+                const active = fxPreset === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setFxPreset(preset)}
+                    className="h-8 px-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap truncate"
+                    style={{
+                      backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                      borderColor: active ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                      color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {t(`fx.preset.${preset}` as const)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Multi-Clip Randomizer Variations */}
+          <div
+            className="pt-4 border-t space-y-2.5"
+            style={{ borderColor: 'var(--border-subtle)' }}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
+            onDrop={(e) => {
+              if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                e.preventDefault();
+                e.stopPropagation();
+                void handleAddVariations(e.dataTransfer.files);
+              }
+            }}
+          >
+            <input
+              ref={variationInputRef}
+              type="file"
+              multiple
+              accept="audio/*,video/*,.mp3,.wav,.ogg,.flac,.m4a,.webm,.mp4,.mov,.mkv"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) {
+                  void handleAddVariations(e.target.files);
+                }
+                e.target.value = '';
+              }}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
+                  <Shuffle className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                  <span>{t('editor.variationsHeading')}</span>
+                  <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    ({variations.length + 1})
+                  </span>
+                </h3>
+                <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  {t('editor.variationsDesc')}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={isAddingVariations}
+                onClick={() => variationInputRef.current?.click()}
+                className="h-7 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50 whitespace-nowrap"
+                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>
+                  {isAddingVariations ? t('editor.processing') : t('editor.addVariationsBtn')}
+                </span>
+              </button>
+            </div>
+
+            {variations.length > 0 && (
+              <div
+                className="rounded-lg border divide-y overflow-hidden"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                {variations.map((v, idx) => (
+                  <div
+                    key={v.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="font-mono text-[10px] tabular-nums shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        #{idx + 2}
+                      </span>
+                      <span className="truncate font-medium">{v.name}</span>
+                      <span
+                        className="font-mono text-[11px] tabular-nums shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {formatDuration(v.duration)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handlePreviewVariation(v.id)}
+                        className="w-7 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--text-primary)' }}
+                        title={t('pad.play')}
+                        aria-label={`${t('pad.play')} ${v.name}`}
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveVariation(v.id)}
+                        className="w-7 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-[var(--accent-danger-soft)]"
+                        style={{ color: 'var(--accent-danger)' }}
+                        title={t('editor.removeVariation')}
+                        aria-label={`${t('editor.removeVariation')} ${v.name}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Tags & Loop Row */}
